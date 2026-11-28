@@ -1513,7 +1513,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111735';
+const APP_BUILD = '2026111736';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2110,6 +2110,10 @@ const DEP_BARCODE_BASE=59425; // último correlativo interno usado (se guarda co
 let depDatos=null, depDatosCargando=false, depDatosError=false, depPruebaCargada=false;
 let depPrueba={ingresos:[],proxBarcode:DEP_BARCODE_BASE};
 let depForm={};
+// "Características" queda abierta o cerrada como la dejó el usuario (y se recuerda entre sesiones)
+let depCaracAbierta=false;
+try{depCaracAbierta=localStorage.getItem('ss_dep_carac')==='1';}catch(e){}
+window.depCaracToggle=function(abierta){depCaracAbierta=abierta;try{localStorage.setItem('ss_dep_carac',abierta?'1':'0');}catch(e){}};
 function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{}};}
 depForm=depFormNuevo();
 function depLimpiar(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
@@ -2290,7 +2294,7 @@ function renderDeposito(){
         ${F('Código de fábrica',txt('cod','1162011BWHT'))}
       </div>
       <div style="font-size:.8rem;color:var(--muted);">Nombre: <b id="depNombre" style="color:var(--text);">${escHtml(depNombreDe(f))||'—'}</b></div>
-      <details><summary class="slabel" style="cursor:pointer;">Características (opcionales)</summary>
+      <details${depCaracAbierta?' open':''} ontoggle="depCaracToggle(this.open)"><summary class="slabel" style="cursor:pointer;">Características (opcionales)</summary>
         <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:8px;">
           ${F('Color principal',sel('color',D.color,'—'))}
           ${F('Material principal',sel('matp',D.matp,'—'))}

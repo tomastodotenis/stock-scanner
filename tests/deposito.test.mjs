@@ -145,3 +145,28 @@ test('Depósito: con − / + en el primer depósito el otro recibe lo que sobra'
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: "Características" queda abierta después de elegir un valor', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(async () => {
+      isAdmin = true; depDatos = { marcas: {}, genero: [], color: ['Negro'], matp: [], suela: [], inter: [], origen: [], disc: [], talle: ['9'], cats: [] };
+      depPruebaCargada = true; depositos = { dep_a: { id: 'dep_a', nombre: 'Soler' } }; depForm = depFormNuevo();
+      renderDeposito();
+      const d = () => document.querySelector('#depContent details');
+      const out = { inicio: d().open };
+      d().open = true; await new Promise(r => setTimeout(r, 50));
+      depSet('color', 'Negro'); // dispara un redibujado completo
+      out.trasElegir = d().open;
+      out.guardado = localStorage.getItem('ss_dep_carac');
+      d().open = false; await new Promise(r => setTimeout(r, 50));
+      depSet('color', ''); out.trasCerrar = d().open;
+      return out;
+    });
+    assert.equal(r.inicio, false);
+    assert.equal(r.trasElegir, true);
+    assert.equal(r.guardado, '1');
+    assert.equal(r.trasCerrar, false);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
