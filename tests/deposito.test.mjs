@@ -96,3 +96,20 @@ test('Escanear/Consulta: un SKU base sin talle muestra los talles disponibles', 
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: si no se pueden cargar las listas, no reintenta en bucle', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(async () => {
+      isAdmin = true; depDatos = null; depPruebaCargada = true;
+      let n = 0; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('deposito-datos')) { n++; return Promise.reject(new Error('sin red')); } return f(u, o); };
+      renderDeposito();
+      await new Promise(r => setTimeout(r, 800));
+      window.fetch = f;
+      return { n, texto: document.getElementById('depContent').textContent };
+    });
+    assert.equal(r.n, 1, 'un solo intento de carga');
+    assert.match(r.texto, /No se pudieron cargar/);
+    assert.deepEqual(errores.filter(e => !/sin red/.test(e)), []);
+  } finally { await cerrar(); }
+});

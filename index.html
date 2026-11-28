@@ -1513,7 +1513,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111733';
+const APP_BUILD = '2026111734';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2107,7 +2107,7 @@ window.addEventListener('beforeunload',()=>{ navigator.sendBeacon; /* best-effor
 // ── DEPÓSITO (modo prueba): alta de productos + ingreso de mercadería, solo admin ──
 // Todo lo que se carga acá queda en config/depositoPrueba. NO toca stock, catálogo, movimientos ni MeLi.
 const DEP_BARCODE_BASE=59425; // último correlativo interno usado (se guarda con 13 dígitos y ceros a la izquierda)
-let depDatos=null, depDatosCargando=false, depPruebaCargada=false;
+let depDatos=null, depDatosCargando=false, depDatosError=false, depPruebaCargada=false;
 let depPrueba={ingresos:[],proxBarcode:DEP_BARCODE_BASE};
 let depForm={};
 function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depId:'',sector:''};}
@@ -2177,11 +2177,12 @@ function depProblemas(f,vars){
 }
 async function depCargarDatos(){
   if(depDatos||depDatosCargando)return;
-  depDatosCargando=true;
+  depDatosCargando=true;depDatosError=false;
   try{
     const r=await fetch('deposito-datos.json?v='+APP_BUILD);
+    if(!r.ok)throw new Error('HTTP '+r.status);
     depDatos=await r.json();
-  }catch(e){console.error(e);showToast('No se pudieron cargar las listas de Odoo','err');}
+  }catch(e){console.error(e);depDatosError=true;}
   depDatosCargando=false;
   renderDeposito();
 }
@@ -2231,7 +2232,10 @@ function depActualizarLive(){
 function renderDeposito(){
   const cont=document.getElementById('depContent');if(!cont)return;
   if(!isAdmin){cont.innerHTML='';return;}
-  if(!depDatos){cont.innerHTML='<div style="text-align:center;padding:20px;color:var(--muted);">Cargando listas de Odoo...</div>';depCargarDatos();return;}
+  if(!depDatos){
+    if(depDatosError){cont.innerHTML='<div style="text-align:center;padding:20px;color:var(--danger);">No se pudieron cargar las listas de Odoo (falta el archivo deposito-datos.json en el repo o no hay conexión).<br><button class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="depDatosError=false;renderDeposito();">Reintentar</button></div>';return;}
+    cont.innerHTML='<div style="text-align:center;padding:20px;color:var(--muted);">Cargando listas de Odoo...</div>';depCargarDatos();return;
+  }
   if(!depPruebaCargada)depCargarPrueba();
   const f=depForm, D=depDatos, F=(l,inner)=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">${l}</div>${inner}</div>`;
   const sel=(k,lista,vacio)=>`<select class="inp" onchange="depSet('${k}',this.value)">${depOpts(lista,f[k],vacio)}</select>`;
