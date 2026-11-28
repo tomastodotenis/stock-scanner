@@ -1513,7 +1513,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111734';
+const APP_BUILD = '2026111735';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2110,7 +2110,7 @@ const DEP_BARCODE_BASE=59425; // último correlativo interno usado (se guarda co
 let depDatos=null, depDatosCargando=false, depDatosError=false, depPruebaCargada=false;
 let depPrueba={ingresos:[],proxBarcode:DEP_BARCODE_BASE};
 let depForm={};
-function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depId:'',sector:''};}
+function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{}};}
 depForm=depFormNuevo();
 function depLimpiar(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function depCodigoMarca(m){
@@ -2142,6 +2142,19 @@ function depDuplicado(sku,barcode){
   };
 }
 // Arma las variantes (una por talle) con SKU y código de barras. Los códigos internos son correlativos desde proxBarcode.
+// Depósitos disponibles en orden fijo (el primero lleva los − / +; el segundo recibe lo que sobra).
+function depIdsOrden(){return Object.keys(depositos||{}).sort();}
+function depNombreDep(id){return (depositos[id]&&depositos[id].nombre)||id;}
+// Reparte las unidades de un talle: el primer depósito recibe 'reparto' (o todo si no se tocó) y el segundo lo que sobra.
+function depRepartoDe(x,qty){
+  const ids=depIdsOrden(),r={};
+  if(!ids.length)return r;
+  const a=(x&&x.reparto!=null)?Math.min(Math.max(0,parseInt(x.reparto,10)||0),qty):qty;
+  ids.forEach(id=>{r[id]=0;});
+  r[ids[0]]=a;
+  if(ids.length>1)r[ids[1]]=qty-a;
+  return r;
+}
 function depArmarVariantes(f,proxBarcode){
   let prox=proxBarcode;
   const talles=Object.keys(f.talles);
@@ -2152,7 +2165,8 @@ function depArmarVariantes(f,proxBarcode){
     const manual=String(x.barcode||'').trim();
     let bc=manual,interno=false;
     if(!bc){prox++;bc=depBarcodeInterno(prox);interno=true;}
-    return {talle:t,qty:Math.max(0,parseInt(x.qty,10)||0),sku:depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
+    const qty=Math.max(0,parseInt(x.qty,10)||0);
+    return {talle:t,qty,reparto:depRepartoDe(x,qty),sku:depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
   });
   return {variantes:out,proxBarcode:prox};
 }
@@ -2164,6 +2178,8 @@ function depProblemas(f,vars){
   if(!f.cod)p.push('Falta el código de fábrica');
   if(!String(f.modelo||'').trim())p.push('Falta el modelo');
   if(!vars.length)p.push('Elegí al menos un talle');
+  else if(!vars.some(v=>v.qty>0))p.push('Poné al menos 1 unidad');
+  if(!depIdsOrden().length)p.push('No hay depósitos configurados');
   const vistos=new Set();
   vars.forEach(v=>{
     const d=depDuplicado(v.sku,v.interno?'':v.barcode);
@@ -2216,10 +2232,21 @@ function depHtmlFilas(prev){
       <input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="${escHtml(v.interno?'Código de barras (vacío = interno '+v.barcode+')':'Código de barras')}" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].barcode)||'')}" onchange="depTalleCampo('${tq}','barcode',this.value)" />
     </div>`;}).join('')||'<div style="color:var(--muted);font-size:.8rem;">Todavía no elegiste talles.</div>';
 }
+function depHtmlReparto(prev){
+  const ids=depIdsOrden();
+  if(!ids.length)return '';
+  const a=ids[0],b=ids[1];
+  const cab=`<div style="display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;font-size:.7rem;color:var(--muted);font-weight:700;text-transform:uppercase;"><span>Talle</span><span style="text-align:center;">${escHtml(depNombreDep(a))}</span><span style="text-align:center;">${b?escHtml(depNombreDep(b)):''}</span></div>`;
+  const filas=prev.variantes.filter(v=>v.qty>0).map(v=>{
+    const tq=depTq(v.talle);
+    const ctrl=b?`<div style="display:flex;align-items:center;gap:4px;justify-content:center;"><button class="qbtn" onclick="depRep('${tq}',-1)">−</button><b style="min-width:24px;text-align:center;">${v.reparto[a]}</b><button class="qbtn" onclick="depRep('${tq}',1)">+</button></div>`:`<div style="text-align:center;"><b>${v.reparto[a]}</b></div>`;
+    return `<div style="display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--border);"><b>${escHtml(v.talle)} <span style="font-weight:400;color:var(--muted);font-size:.72rem;">(${v.qty})</span></b>${ctrl}<div style="text-align:center;font-weight:700;">${b?v.reparto[b]:''}</div></div>`;
+  }).join('');
+  return cab+(filas||'<div style="color:var(--muted);font-size:.8rem;padding-top:6px;">Poné cantidades en el paso 2 para repartirlas.</div>');
+}
 function depHtmlAccion(probs){
-  const f=depForm, off=probs.length||!f.depId;
+  const off=probs.length;
   return (probs.length?`<div style="font-size:.8rem;color:var(--danger);">${probs.map(x=>'• '+escHtml(x)).join('<br>')}</div>`:'')+
-    (!f.depId&&!probs.length?'<div style="font-size:.78rem;color:var(--muted);">Elegí el depósito para poder guardar.</div>':'')+
     `<div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-primary" ${off?'disabled style="opacity:.5;"':''} onclick="depGuardar()">💾 Guardar ingreso (prueba)</button><button class="btn btn-ghost" onclick="depReset()">Limpiar formulario</button></div>`;
 }
 function depActualizarLive(){
@@ -2227,6 +2254,7 @@ function depActualizarLive(){
   const set=(id,h)=>{const e=document.getElementById(id);if(e)e.innerHTML=h;};
   set('depNombre',escHtml(depNombreDe(depForm))||'—');
   set('depFilas',depHtmlFilas(prev));
+  set('depReparto',depHtmlReparto(prev));
   set('depAccion',depHtmlAccion(probs));
 }
 function renderDeposito(){
@@ -2241,12 +2269,9 @@ function renderDeposito(){
   const sel=(k,lista,vacio)=>`<select class="inp" onchange="depSet('${k}',this.value)">${depOpts(lista,f[k],vacio)}</select>`;
   const txt=(k,ph,extra)=>`<input class="inp" ${extra||''} value="${escHtml(f[k])}" oninput="depSet('${k}',this.value,true)" placeholder="${ph}" />`;
   const marcas=Object.keys(D.marcas);
-  const depOptions='<option value="">— Elegí depósito —</option>'+Object.values(depositos).map(d=>`<option value="${d.id}"${f.depId===d.id?' selected':''}>${escHtml(d.nombre)}</option>`).join('');
-  const secs=f.depId?Object.values(sectoresDB[f.depId]||{}).sort((a,b)=>a.nombre.localeCompare(b.nombre)):[];
-  const secOptions='<option value="">— Sin sector —</option>'+secs.map(s=>`<option value="${s.id}"${f.sector===s.id?' selected':''}>${escHtml(s.nombre)}</option>`).join('');
   const chips=D.talle.map(t=>{const on=!!f.talles[t], tq=depTq(t);return `<span onclick="depTalle('${tq}')" style="cursor:pointer;padding:5px 10px;border-radius:999px;font-size:.78rem;border:1px solid ${on?'var(--accent-line)':'var(--border)'};background:${on?'var(--accent)':'var(--surface2)'};color:${on?'var(--on-accent)':'var(--text)'};font-weight:${on?700:500};">${escHtml(t)}</span>`;}).join('');
   const ult=(depPrueba.ingresos||[]).slice().reverse().slice(0,15).map(i=>`<div style="padding:8px 0;border-top:1px solid var(--border);font-size:.8rem;">
-      <b>${escHtml(i.nombre)}</b><div style="color:var(--muted);">${i.variantes.length} talle(s) · ${i.variantes.reduce((a,v)=>a+v.qty,0)} u. · ${escHtml(i.depNombre||'')}${i.sectorNombre?' / '+escHtml(i.sectorNombre):''} · 👤 ${escHtml(i.usuario||'')} · ${escHtml((i.fecha||'').slice(0,16).replace('T',' '))}</div></div>`).join('');
+      <b>${escHtml(i.nombre)}</b><div style="color:var(--muted);">${i.variantes.length} talle(s) · ${i.variantes.reduce((a,v)=>a+v.qty,0)} u. · ${(i.depositos||[]).map(d=>escHtml(d.depNombre)+': '+d.unidades).join(' · ')} · 👤 ${escHtml(i.usuario||'')} · ${escHtml((i.fecha||'').slice(0,16).replace('T',' '))}</div></div>`).join('');
   cont.innerHTML=`
     <div style="background:rgba(251,191,36,.15);border:1px solid var(--amber-text);color:var(--amber-text);border-radius:10px;padding:10px 12px;font-size:.82rem;font-weight:700;">
       🧪 MODO PRUEBA — lo que cargues acá NO modifica el stock, el catálogo, el historial ni MeLi.
@@ -2284,11 +2309,9 @@ function renderDeposito(){
       <div style="font-size:.75rem;color:var(--muted);">SKU = código de marca + código de fábrica + talle. Si dejás vacío el código de barras, se asigna uno interno correlativo (13 dígitos).</div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="font-weight:700;">3 · Dónde queda</div>
-      <div style="display:flex;gap:9px;flex-wrap:wrap;">
-        ${F('Depósito',`<select class="inp" onchange="depSet('depId',this.value);depSet('sector','')">${depOptions}</select>`)}
-        ${F('Sector',`<select class="inp" onchange="depSet('sector',this.value)">${secOptions}</select>`)}
-      </div>
+      <div style="font-weight:700;">3 · Dónde queda <span style="font-weight:400;color:var(--muted);font-size:.8rem;">(con − / + repartís las unidades; el otro depósito recibe lo que sobra)</span></div>
+      <div id="depReparto" style="display:flex;flex-direction:column;"></div>
+      <div style="display:flex;gap:9px;flex-wrap:wrap;">${depIdsOrden().map(id=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">Sector en ${escHtml(depNombreDep(id))}</div><select class="inp" onchange="depSecSet('${id}',this.value)"><option value="">— Sin sector —</option>${Object.values(sectoresDB[id]||{}).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(sc=>`<option value="${sc.id}"${f.depSec[id]===sc.id?' selected':''}>${escHtml(sc.nombre)}</option>`).join('')}</select></div>`).join('')}</div>
       <div id="depAccion" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
     <div class="card">
@@ -2319,20 +2342,29 @@ window.depTalleExtra=function(){
   depForm.talles[t]=depForm.talles[t]||{qty:1,barcode:''};renderDeposito();
 };
 window.depQty=function(t,d){const x=depForm.talles[t];if(!x)return;x.qty=Math.max(0,(parseInt(x.qty,10)||0)+d);depActualizarLive();};
+// − / + en el primer depósito: el segundo se ajusta solo (total − primero)
+window.depRep=function(t,d){
+  const x=depForm.talles[t];if(!x)return;
+  const qty=Math.max(0,parseInt(x.qty,10)||0),a=depIdsOrden()[0];
+  const act=depRepartoDe(x,qty)[a];
+  x.reparto=Math.min(qty,Math.max(0,act+d));
+  depActualizarLive();
+};
+window.depSecSet=function(id,v){depForm.depSec[id]=v;};
 window.depTalleCampo=function(t,c,v){const x=depForm.talles[t];if(!x)return;x[c]=v.trim();depActualizarLive();};
 window.depReset=function(){depForm=depFormNuevo();renderDeposito();};
 window.depGuardar=async function(){
   if(!isAdmin){showToast('Solo el administrador puede hacer esto','err');return;}
   const f=depForm;
   const prev=depArmarVariantes(f,depPrueba.proxBarcode);
-  if(depProblemas(f,prev.variantes).length||!f.depId){showToast('Revisá los datos antes de guardar','err');return;}
-  const sec=f.sector&&sectoresDB[f.depId]&&sectoresDB[f.depId][f.sector];
+  if(depProblemas(f,prev.variantes).length){showToast('Revisá los datos antes de guardar','err');return;}
+  const deps=depIdsOrden().map(id=>{const sc=f.depSec[id]&&sectoresDB[id]&&sectoresDB[id][f.depSec[id]];return {depId:id,depNombre:depNombreDep(id),sectorId:f.depSec[id]||'',sectorNombre:sc?sc.nombre:'',unidades:prev.variantes.reduce((a,v)=>a+(v.reparto[id]||0),0)};});
   const ing={
     id:'p'+Date.now(),fecha:new Date().toISOString(),usuario:getDisplayName(),modo:'prueba',
     nombre:depNombreDe(f),categoria:f.cat,marca:f.marca,codMarca:f.codMarca,genero:f.genero,modelo:f.modelo,colorNombre:f.colorNom,codFabrica:f.cod,
     atributos:{color:f.color,materialPrincipal:f.matp,materialSuela:f.suela,materialInterior:f.inter,origen:f.origen,disciplina:f.disc},
-    depId:f.depId,depNombre:(depositos[f.depId]&&depositos[f.depId].nombre)||'',sectorId:f.sector||'',sectorNombre:sec?sec.nombre:'',
-    variantes:prev.variantes.map(v=>({talle:v.talle,qty:v.qty,sku:v.sku,barcode:v.barcode,interno:!!v.interno}))
+    depositos:deps,
+    variantes:prev.variantes.map(v=>({talle:v.talle,qty:v.qty,reparto:v.reparto,sku:v.sku,barcode:v.barcode,interno:!!v.interno}))
   };
   const copia={ingresos:depPrueba.ingresos.concat([ing]).slice(-150),proxBarcode:prev.proxBarcode};
   const antes=depPrueba;depPrueba=copia;
@@ -2350,7 +2382,7 @@ window.depBorrarPrueba=async function(){
 };
 window.depExportar=function(){
   const filas=[['Fecha','Usuario','Nombre','Categoría','Marca','Género','Talle','SKU','Código de barras','Cantidad','Depósito','Sector']];
-  depPrueba.ingresos.forEach(i=>i.variantes.forEach(v=>filas.push([(i.fecha||'').slice(0,10),i.usuario,i.nombre,i.categoria,i.marca,i.genero,v.talle,v.sku,v.barcode,v.qty,i.depNombre,i.sectorNombre])));
+  depPrueba.ingresos.forEach(i=>i.variantes.forEach(v=>(i.depositos||[]).forEach(d=>{const n=(v.reparto&&v.reparto[d.depId])||0;if(n>0)filas.push([(i.fecha||'').slice(0,10),i.usuario,i.nombre,i.categoria,i.marca,i.genero,v.talle,v.sku,v.barcode,n,d.depNombre,d.sectorNombre]);})));
   if(filas.length<2){showToast('No hay ingresos de prueba','err');return;}
   const q=v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`;
   const csv=filas.map((r,n)=>r.map((c,j)=>n&&(j===7||j===8)?'="'+c+'"':q(c)).join(',')).join('\n');

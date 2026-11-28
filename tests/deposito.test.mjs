@@ -113,3 +113,35 @@ test('Depósito: si no se pueden cargar las listas, no reintenta en bucle', asyn
     assert.deepEqual(errores.filter(e => !/sin red/.test(e)), []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: con − / + en el primer depósito el otro recibe lo que sobra', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => {
+      depositos = { dep_a: { id: 'dep_a', nombre: 'Soler' }, dep_b: { id: 'dep_b', nombre: 'Local' } };
+      const x = { qty: 12, barcode: '' };
+      const out = {};
+      out.inicial = depRepartoDe(x, 12);
+      depForm = Object.assign(depFormNuevo(), { talles: { '9': x } });
+      for (let i = 0; i < 4; i++) depRep('9', -1);
+      out.tras4 = depRepartoDe(x, 12);
+      depRep('9', 1);
+      out.tras1mas = depRepartoDe(x, 12);
+      for (let i = 0; i < 20; i++) depRep('9', -1);
+      out.piso = depRepartoDe(x, 12);
+      for (let i = 0; i < 20; i++) depRep('9', 1);
+      out.techo = depRepartoDe(x, 12);
+      out.sinTocar = depRepartoDe({ qty: 5 }, 5);
+      out.achica = depRepartoDe({ reparto: 8 }, 5); // bajar el total recorta lo del primero
+      return out;
+    });
+    assert.deepEqual(r.inicial, { dep_a: 12, dep_b: 0 });
+    assert.deepEqual(r.tras4, { dep_a: 8, dep_b: 4 });
+    assert.deepEqual(r.tras1mas, { dep_a: 9, dep_b: 3 });
+    assert.deepEqual(r.piso, { dep_a: 0, dep_b: 12 });
+    assert.deepEqual(r.techo, { dep_a: 12, dep_b: 0 });
+    assert.deepEqual(r.sinTocar, { dep_a: 5, dep_b: 0 });
+    assert.deepEqual(r.achica, { dep_a: 5, dep_b: 0 });
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
