@@ -1513,7 +1513,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111736';
+const APP_BUILD = '2026111737';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2114,7 +2114,7 @@ let depForm={};
 let depCaracAbierta=false;
 try{depCaracAbierta=localStorage.getItem('ss_dep_carac')==='1';}catch(e){}
 window.depCaracToggle=function(abierta){depCaracAbierta=abierta;try{localStorage.setItem('ss_dep_carac',abierta?'1':'0');}catch(e){}};
-function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{}};}
+function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{},precio:'',titulo:''};}
 depForm=depFormNuevo();
 function depLimpiar(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function depCodigoMarca(m){
@@ -2133,6 +2133,48 @@ function depTipoDeCat(cat){
   return /ss$/i.test(p)||!/s$/i.test(p)?p:p.slice(0,-1);
 }
 function depNombreDe(f){return [f.tipoNom,f.marca,f.genero,f.modelo,f.colorNom].map(x=>String(x||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ');}
+// ── Borrador de publicación para MercadoLibre (solo vista previa: todavía no se manda nada a MeLi) ──
+function depTituloAuto(f){
+  const t=[f.tipoNom,f.marca,f.modelo,f.genero,f.colorNom].map(x=>String(x||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ');
+  return t.slice(0,60);
+}
+function depBorradorMeli(f,vars){
+  const attr=(id,v)=>v?{id,value_name:String(v)}:null;
+  const total=vars.reduce((a,v)=>a+v.qty,0);
+  return {
+    _aviso:'BORRADOR: los ids de atributos y la categoría hay que confirmarlos con MercadoLibre antes de publicar',
+    title:(f.titulo||depTituloAuto(f)).slice(0,60),
+    categoria_odoo:f.cat,
+    condition:'new',currency_id:'ARS',
+    price:parseFloat(String(f.precio).replace(',','.'))||0,
+    available_quantity:total,
+    attributes:[attr('BRAND',f.marca),attr('MODEL',f.modelo),attr('GENDER',f.genero),attr('COLOR',f.color||f.colorNom),attr('MAIN_MATERIAL',f.matp),attr('SELLER_SKU',depLimpiar(f.codMarca)+depLimpiar(f.cod))].filter(Boolean),
+    variations:vars.filter(v=>v.qty>0).map(v=>({
+      attribute_combinations:[{id:'SIZE',value_name:v.talle}],
+      available_quantity:v.qty,
+      attributes:[attr('SELLER_SKU',v.sku),v.interno?null:attr('GTIN',v.barcode)].filter(Boolean)
+    }))
+  };
+}
+function depProblemasMeli(b){
+  const p=[];
+  if(!b.price)p.push('Falta el precio');
+  if(b.title.length<10)p.push('El título es muy corto');
+  if(!b.variations.length)p.push('No hay talles con unidades');
+  const sinGtin=b.variations.filter(v=>!v.attributes.some(a=>a.id==='GTIN')).length;
+  if(sinGtin)p.push(sinGtin+' talle(s) sin código de barras del fabricante (MeLi pide GTIN o que se declare "sin código")');
+  p.push('Faltan las fotos (se suben aparte)');
+  return p;
+}
+function depHtmlMeli(prev){
+  const f=depForm,b=depBorradorMeli(f,prev.variantes),pr=depProblemasMeli(b);
+  const tit=b.title;
+  return `<div style="font-weight:700;">${escHtml(tit)||'—'} <span style="font-weight:400;color:var(--muted);font-size:.75rem;">(${tit.length}/60)</span></div>
+    <div style="font-size:1.05rem;font-weight:800;">${b.price?'$ '+b.price.toLocaleString('es-AR'):'$ —'}</div>
+    <div style="font-size:.78rem;color:var(--muted);">${b.variations.length} talle(s) · ${b.available_quantity} u. · Categoría Odoo: ${escHtml(f.cat)||'—'}</div>
+    <div style="font-size:.76rem;">${b.attributes.map(a=>`<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);">${escHtml(a.id)}: ${escHtml(a.value_name)}</span>`).join('')}</div>
+    <div style="font-size:.78rem;color:var(--amber-text);">${pr.map(x=>'• '+escHtml(x)).join('<br>')}</div>`;
+}
 function depTodosLosCodigos(){
   const s=new Set();
   (depPrueba.ingresos||[]).forEach(i=>(i.variantes||[]).forEach(v=>{if(v.sku)s.add(v.sku);if(v.barcode)s.add(v.barcode);}));
@@ -2259,6 +2301,7 @@ function depActualizarLive(){
   set('depNombre',escHtml(depNombreDe(depForm))||'—');
   set('depFilas',depHtmlFilas(prev));
   set('depReparto',depHtmlReparto(prev));
+  set('depMeli',depHtmlMeli(prev));
   set('depAccion',depHtmlAccion(probs));
 }
 function renderDeposito(){
@@ -2318,6 +2361,18 @@ function renderDeposito(){
       <div style="display:flex;gap:9px;flex-wrap:wrap;">${depIdsOrden().map(id=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">Sector en ${escHtml(depNombreDep(id))}</div><select class="inp" onchange="depSecSet('${id}',this.value)"><option value="">— Sin sector —</option>${Object.values(sectoresDB[id]||{}).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(sc=>`<option value="${sc.id}"${f.depSec[id]===sc.id?' selected':''}>${escHtml(sc.nombre)}</option>`).join('')}</select></div>`).join('')}</div>
       <div id="depAccion" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+      <div style="font-weight:700;">4 · Publicación en MercadoLibre <span style="font-weight:400;color:var(--muted);font-size:.8rem;">(borrador, no se publica nada)</span></div>
+      <div style="display:flex;gap:9px;flex-wrap:wrap;">
+        ${F('Precio de venta ($)',`<input class="inp" inputmode="decimal" value="${escHtml(f.precio)}" oninput="depSet('precio',this.value,true)" placeholder="150000" />`)}
+        ${F('Título (máx. 60)',`<input class="inp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSet('titulo',this.value,true)" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
+      </div>
+      <div id="depMeli" style="display:flex;flex-direction:column;gap:5px;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-ghost btn-sm" onclick="depCopiarMeli()">📋 Copiar borrador (JSON)</button>
+        <button class="btn btn-ghost btn-sm" disabled style="opacity:.5;" title="Falta conectar el Worker">✔️ Validar en MeLi (próximamente)</button>
+      </div>
+    </div>
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div style="font-weight:700;">Ingresos de prueba (${(depPrueba.ingresos||[]).length})</div>
@@ -2354,6 +2409,11 @@ window.depRep=function(t,d){
   x.reparto=Math.min(qty,Math.max(0,act+d));
   depActualizarLive();
 };
+window.depCopiarMeli=async function(){
+  const b=depBorradorMeli(depForm,depArmarVariantes(depForm,depPrueba.proxBarcode).variantes);
+  try{await navigator.clipboard.writeText(JSON.stringify(b,null,2));showToast('Borrador copiado','ok');}
+  catch(e){showToast('No se pudo copiar','err');}
+};
 window.depSecSet=function(id,v){depForm.depSec[id]=v;};
 window.depTalleCampo=function(t,c,v){const x=depForm.talles[t];if(!x)return;x[c]=v.trim();depActualizarLive();};
 window.depReset=function(){depForm=depFormNuevo();renderDeposito();};
@@ -2368,6 +2428,7 @@ window.depGuardar=async function(){
     nombre:depNombreDe(f),categoria:f.cat,marca:f.marca,codMarca:f.codMarca,genero:f.genero,modelo:f.modelo,colorNombre:f.colorNom,codFabrica:f.cod,
     atributos:{color:f.color,materialPrincipal:f.matp,materialSuela:f.suela,materialInterior:f.inter,origen:f.origen,disciplina:f.disc},
     depositos:deps,
+    publicacion:depBorradorMeli(f,prev.variantes),
     variantes:prev.variantes.map(v=>({talle:v.talle,qty:v.qty,reparto:v.reparto,sku:v.sku,barcode:v.barcode,interno:!!v.interno}))
   };
   const copia={ingresos:depPrueba.ingresos.concat([ing]).slice(-150),proxBarcode:prev.proxBarcode};

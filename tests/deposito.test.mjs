@@ -170,3 +170,23 @@ test('Depósito: "Características" queda abierta después de elegir un valor', 
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: borrador de publicación de MeLi', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => {
+      depDatos = { marcas: { Hoka: 'HKA' }, genero: [], color: [], matp: [], suela: [], inter: [], origen: [], disc: [], talle: ['9', '10'], cats: [] };
+      const f = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Hoka', codMarca: 'HKA', genero: 'Hombre', modelo: 'Bondi 9', colorNom: 'Negra Blanca', cod: '1162011BWHT', precio: '150000', talles: { '9': { qty: 2, barcode: '197634739397' }, '10': { qty: 1, barcode: '' } } });
+      const v = depArmarVariantes(f, 59425).variantes;
+      const b = depBorradorMeli(f, v);
+      return { title: b.title, price: b.price, total: b.available_quantity, nvar: b.variations.length, gtin9: b.variations[0].attributes.map(a => a.id), gtin10: b.variations[1].attributes.map(a => a.id), probs: depProblemasMeli(b), largo: depBorradorMeli(Object.assign({}, f, { titulo: 'x'.repeat(80) }), v).title.length };
+    });
+    assert.equal(r.title, 'Zapatilla Hoka Bondi 9 Hombre Negra Blanca');
+    assert.equal(r.price, 150000); assert.equal(r.total, 3); assert.equal(r.nvar, 2);
+    assert.deepEqual(r.gtin9, ['SELLER_SKU', 'GTIN']);
+    assert.deepEqual(r.gtin10, ['SELLER_SKU'], 'el código interno no se manda como GTIN');
+    assert.ok(r.probs.some(p => p.includes('sin código de barras del fabricante')));
+    assert.equal(r.largo, 60);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
