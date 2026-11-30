@@ -190,3 +190,37 @@ test('Depósito: borrador de publicación de MeLi', async () => {
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Modo Único: manda al sector de únicos solo los de 1 unidad y no toca el stock', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(async () => {
+      const mk = (k) => ({ name: 'Zapatilla ' + k, sku: 'SKU' + k, barcode: k, talle: '9', canonical: k });
+      catalog = { A1: mk('A1'), A2: mk('A2') };
+      depositos = { dep_a: { id: 'dep_a', nombre: 'Soler' } }; depActivo = 'dep_a';
+      stockDB = { dep_a: { A1: 1, A2: 3 } };
+      sectoresDB = { dep_a: { s1: { id: 's1', nombre: 'Rack 1', codigo: 'SEC-1' }, su: { id: 'su', nombre: 'Únicos', codigo: 'SEC-U' } } };
+      sectorMapDB = { dep_a: { A1: 's1', A2: 's1' } };
+      const out = {};
+      setModo('unico');
+      await processCode('A1', false);
+      out.sinConfig = document.getElementById('srh').textContent;
+      sectorUnicoDB = { dep_a: 'su' };
+      setModo('unico');
+      out.desc = document.getElementById('modoDesc').textContent;
+      await processCode('A1', false);
+      out.uno = { sector: sectorMapDB.dep_a.A1, stock: stockDB.dep_a.A1, head: document.getElementById('srh').textContent };
+      await processCode('A2', false);
+      out.varios = { sector: sectorMapDB.dep_a.A2, stock: stockDB.dep_a.A2, head: document.getElementById('srh').textContent };
+      enviarAUnicoIgual();
+      out.forzado = { sector: sectorMapDB.dep_a.A2, stock: stockDB.dep_a.A2 };
+      return out;
+    });
+    assert.match(r.sinConfig, /Falta el sector de únicos/);
+    assert.match(r.desc, /Únicos/);
+    assert.deepEqual(r.uno, { sector: 'su', stock: 1, head: '⭐ Enviado a únicos' });
+    assert.deepEqual(r.varios, { sector: 's1', stock: 3, head: '⚠️ No es un único' });
+    assert.deepEqual(r.forzado, { sector: 'su', stock: 3 });
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

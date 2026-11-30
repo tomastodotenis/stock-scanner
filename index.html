@@ -120,6 +120,7 @@
     .modo-btn.active.entrada{background:rgba(200,245,0,.15);border-color:var(--accent-text);color:var(--accent-text);}
     .modo-btn.active.consulta{background:rgba(124,58,237,.15);border-color:#7c3aed;color:var(--purple-text);}
     .modo-btn.active.salida{background:rgba(239,68,68,.15);border-color:var(--danger);color:var(--danger);}
+    .modo-btn.active.unico{background:rgba(251,191,36,.15);border-color:var(--amber-text);color:var(--amber-text);}
     /* ADMIN */
     .vl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;}
     .vl-vend{background:var(--surface);border:2px solid var(--border);border-radius:12px;color:var(--text);font-weight:800;font-size:1.05rem;padding:18px 8px;cursor:pointer;font-family:inherit;}
@@ -501,6 +502,7 @@
           <button class="modo-btn active" id="btnModoEntrada" onclick="setModo('entrada')" style="flex:1;justify-content:center;"><span class="modo-ic">📥</span><span>Entrada</span><span class="modo-act">Activo</span></button>
           <button class="modo-btn" id="btnModoConsulta" onclick="setModo('consulta')" style="flex:1;justify-content:center;"><span class="modo-ic">🔍</span><span>Consulta</span><span class="modo-act">Activo</span></button>
           <button class="modo-btn" id="btnModoSalida" onclick="setModo('salida')" style="flex:1;justify-content:center;"><span class="modo-ic">📤</span><span>Salida</span><span class="modo-act">Activo</span></button>
+          <button class="modo-btn" id="btnModoUnico" onclick="setModo('unico')" style="flex:1;justify-content:center;"><span class="modo-ic">⭐</span><span>Único</span><span class="modo-act">Activo</span></button>
         </div>
         <div style="font-size:.72rem;color:var(--muted);margin-top:7px;" id="modoDesc">Cada scan suma al stock (1, o la cantidad que pongas)</div>
       </div>
@@ -1513,7 +1515,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111738';
+const APP_BUILD = '2026111739';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -1554,6 +1556,9 @@ let depActivo=null; // depósito donde está operando este dispositivo
 function getStock(){ return depActivo ? (stockDB[depActivo]||{}) : {}; }
 function getSectores(){ return depActivo ? (sectoresDB[depActivo]||{}) : {}; }
 function getSectorMap(){ return depActivo ? (sectorMapDB[depActivo]||{}) : {}; }
+// Sector donde se dejan los productos de "último": uno por depósito, lo marca el admin con la ⭐ en la lista de sectores.
+let sectorUnicoDB={}; // depId -> id del sector
+function getSectorUnico(){ const id=depActivo&&sectorUnicoDB[depActivo]; const s=id&&getSectores()[id]; return s||null; }
 function setStockVal(key,val){ if(!depActivo)return; if(!stockDB[depActivo])stockDB[depActivo]={}; if(val<=0)delete stockDB[depActivo][key]; else stockDB[depActivo][key]=val; }
 // Nunca descartar stock por falta de catálogo: si el código no está, se usa una ficha provisoria visible.
 function entryOrFallback(key){
@@ -1662,7 +1667,7 @@ async function fbSaveAlertasConfig(){
 }
 async function fbSaveSectores(){
   if(!currentUser||!depActivo)return;
-  try{const{db,doc,setDoc}=fb();await setDoc(doc(db,'config','sectores_'+depActivo),{sectores:sectoresDB[depActivo]||{},upd:new Date().toISOString()});}catch(e){console.error(e);}
+  try{const{db,doc,setDoc}=fb();await setDoc(doc(db,'config','sectores_'+depActivo),{sectores:sectoresDB[depActivo]||{},unico:sectorUnicoDB[depActivo]||'',upd:new Date().toISOString()});}catch(e){console.error(e);}
 }
 async function fbSaveMapa(depId,avisar){
   depId=depId||depActivo;
@@ -1867,7 +1872,7 @@ async function fbLoad(){
       if(ss.exists()){delete stockBase[depId];aplicarStockServidor(depId,ss.data());}
       else{stockDB[depId]={};sectorMapDB[depId]={};stockBase[depId]={};sectorBase[depId]={};}
       const sc=await getDoc(doc(db,'config','sectores_'+depId));
-      if(sc.exists())sectoresDB[depId]=sc.data().sectores||{};
+      if(sc.exists()){sectoresDB[depId]=sc.data().sectores||{};sectorUnicoDB[depId]=sc.data().unico||'';}
       else sectoresDB[depId]={};
       const mc=await getDoc(doc(db,'config','mapa_'+depId));
       mapaDB[depId]=(mc.exists()&&Array.isArray(mc.data().modulos))?mc.data().modulos:[];
@@ -2667,6 +2672,23 @@ async function processCode(rawCode,fromCam){
 
   if(entry){
     const key=entry.canonical;
+    if(modoScan==='unico'){
+      if(!getSectorUnico()){
+        re.style.display='block';re.className='scan-result notfound';
+        rh.textContent='⚠️ Falta el sector de únicos';
+        rb.innerHTML='<div class="pmeta">El admin tiene que marcar con la estrella ⭐, en la lista de Sectores, cuál es el sector de únicos de este depósito.</div>';
+        playBeep(false);vibrateDevice(false);flashScr(false);return;
+      }
+      const q=getStockVal(key);
+      if(q!==1){
+        unicoPend={entry,key};
+        re.style.display='block';re.className='scan-result notfound';
+        rh.textContent='⚠️ No es un único';
+        rb.innerHTML=`<div class="pname">${escHtml(entry.name)}</div><div class="pmeta">${entry.talle?'Talle: <b>'+escHtml(entry.talle)+'</b> · ':''}Tiene <b>${q}</b> unidad(es) en ${escHtml(depositos[depActivo]?.nombre||'')}. Los únicos son los de 1 sola unidad.</div><button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="enviarAUnicoIgual()">Enviar igual</button>`;
+        playBeep(false);vibrateDevice(false);flashScr(false);return;
+      }
+      enviarAUnicoYMostrar(entry,key);return;
+    }
     const esSalida=modoScan==='salida';
     const esConsulta=modoScan==='consulta';
     const cantScan=esConsulta?1:leerCantidadScan();
@@ -2763,13 +2785,44 @@ async function processCode(rawCode,fromCam){
   }
 }
 
+function unicoDescripcion(){
+  const u=getSectorUnico();
+  if(!u)return '⭐ Falta definir el sector de únicos: el admin lo marca con la estrella en la lista de Sectores';
+  const stk=getStock(),sm=getSectorMap();
+  const faltan=Object.keys(stk).filter(k=>stk[k]===1&&sm[k]!==u.id).length;
+  return `⭐ Cada scan envía el producto al sector "${u.nombre}" (no cambia el stock). Hay ${faltan} producto(s) con 1 sola unidad fuera de ese sector.`;
+}
+window.setSectorUnico=async function(id){
+  if(!isAdmin){showToast('Solo el administrador puede hacer esto','err');return;}
+  sectorUnicoDB[depActivo]=sectorUnicoDB[depActivo]===id?'':id;
+  await fbSaveSectores();renderSectores();
+  showToast(sectorUnicoDB[depActivo]?'⭐ Sector de únicos definido':'Se quitó el sector de únicos','ok');
+};
+// Modo Único: mueve el producto al sector de únicos (solo el sector; el stock no se toca).
+function enviarAUnicoYMostrar(entry,key){
+  const u=getSectorUnico();if(!u)return;
+  const re=document.getElementById('scanResult'),rh=document.getElementById('srh'),rb=document.getElementById('srb');
+  const antes=getSectorForProduct(key),secs=getSectores();
+  const antN=antes&&secs[antes]?secs[antes].nombre:'sin sector';
+  setSectorForProduct(key,u.id);fbSaveStock();
+  re.style.display='block';re.className='scan-result found';
+  rh.textContent=antes===u.id?'⭐ Ya estaba en únicos':'⭐ Enviado a únicos';
+  rb.innerHTML=`<div class="pname">${escHtml(entry.name)}</div><div class="pmeta">${entry.talle?'Talle: <b>'+escHtml(entry.talle)+'</b> · ':''}SKU: <code>${escHtml(entry.sku||'—')}</code></div>
+    <div style="margin-top:6px;font-size:.95rem;">${antes===u.id?'':escHtml(antN)+' → '}<b style="color:var(--amber-text);">${escHtml(u.nombre)}</b></div>
+    <div class="pmeta" style="margin-top:4px;">Llevalo físicamente a ese sector. Stock: ${getStockVal(key)} u.</div>`;
+  playBeep(true);vibrateDevice(true);flashScr(true);
+  document.getElementById('modoDesc').textContent=unicoDescripcion();
+  unicoPend=null;
+}
+let unicoPend=null;
+window.enviarAUnicoIgual=function(){if(unicoPend)enviarAUnicoYMostrar(unicoPend.entry,unicoPend.key);};
 window.setModo=function(modo){
   modoScan=modo;
-  const descs={entrada:'Cada scan suma al stock (1, o la cantidad que pongas)',consulta:'Solo consulta — no modifica el stock',salida:'Cada scan resta del stock (1, o la cantidad que pongas)'};
+  const descs={entrada:'Cada scan suma al stock (1, o la cantidad que pongas)',consulta:'Solo consulta — no modifica el stock',salida:'Cada scan resta del stock (1, o la cantidad que pongas)',unico:unicoDescripcion()};
   document.getElementById('modoDesc').textContent=descs[modo];
-  ['entrada','consulta','salida'].forEach(m=>{
+  ['entrada','consulta','salida','unico'].forEach(m=>{
     const btn=document.getElementById('btnModo'+m.charAt(0).toUpperCase()+m.slice(1));
-    if(btn){btn.classList.toggle('active',m===modo);btn.classList.remove('entrada','consulta','salida');if(m===modo)btn.classList.add(m);}
+    if(btn){btn.classList.toggle('active',m===modo);btn.classList.remove('entrada','consulta','salida','unico');if(m===modo)btn.classList.add(m);}
   });
 };
 
@@ -3281,6 +3334,7 @@ window.eliminarSector=async function(id){
   const sm=sectorMapDB[depActivo]||{};
   Object.keys(sm).forEach(k=>{if(sm[k]===id)delete sm[k];});
   delete sectoresDB[depActivo][id];
+  if(sectorUnicoDB[depActivo]===id)sectorUnicoDB[depActivo]='';
   if(sectorActivo===id){sectorActivo=null;updateSecBadge();}
   await fbSaveSectores();await fbSaveStock();
   renderSectores();updateSecSelects();updateTrasladoSels();showToast('Sector eliminado','ok');
@@ -3367,7 +3421,8 @@ function renderSectores(){
   if(!lista.length){l.innerHTML='<div class="empty"><div class="icon">🔎</div><p>No hay sectores que coincidan con la búsqueda.</p></div>';return;}
   l.innerHTML=lista.map(s=>`
     <div class="sec-row">
-      <div style="flex:1;"><div class="sec-name">📍 ${s.nombre}</div><div class="sec-meta">${s.codigo} · ${cnt[s.id]||0} productos</div></div>
+      <div style="flex:1;"><div class="sec-name">📍 ${s.nombre}${sectorUnicoDB[depActivo]===s.id?' <span style="font-size:.72rem;color:var(--amber-text);">⭐ Sector de únicos</span>':''}</div><div class="sec-meta">${s.codigo} · ${cnt[s.id]||0} productos</div></div>
+      ${isAdmin?`<button class="btn btn-ghost btn-sm" onclick="setSectorUnico('${s.id}')" title="${sectorUnicoDB[depActivo]===s.id?'Quitar como sector de únicos':'Usar como sector de únicos'}">${sectorUnicoDB[depActivo]===s.id?'⭐':'☆'}</button>`:''}
       <button class="btn btn-ghost btn-sm" onclick="verSector('${s.id}')">Ver</button>
       ${isAdmin?`<button class="btn btn-ghost btn-sm" onclick="imprimirCarteles('${s.id}')" title="Imprimir cartel">🖨️</button>`:''}
       <button class="btn btn-ghost btn-sm" onclick="editarSector('${s.id}')">✏️</button>
