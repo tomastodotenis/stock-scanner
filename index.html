@@ -1513,7 +1513,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111737';
+const APP_BUILD = '2026111738';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2282,13 +2282,18 @@ function depHtmlReparto(prev){
   const ids=depIdsOrden();
   if(!ids.length)return '';
   const a=ids[0],b=ids[1];
-  const cab=`<div style="display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;font-size:.7rem;color:var(--muted);font-weight:700;text-transform:uppercase;"><span>Talle</span><span style="text-align:center;">${escHtml(depNombreDep(a))}</span><span style="text-align:center;">${b?escHtml(depNombreDep(b)):''}</span></div>`;
-  const filas=prev.variantes.filter(v=>v.qty>0).map(v=>{
+  const vs=prev.variantes.filter(v=>v.qty>0);
+  if(!vs.length)return '<div style="color:var(--muted);font-size:.85rem;">Primero poné cantidades en el paso 2.</div>';
+  const tot=id=>vs.reduce((n,v)=>n+(v.reparto[id]||0),0);
+  const resumen=`<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:.85rem;"><span style="padding:5px 10px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);">En total → <b>${escHtml(depNombreDep(a))}: ${tot(a)}</b></span>${b?`<span style="padding:5px 10px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);"><b>${escHtml(depNombreDep(b))}: ${tot(b)}</b></span>`:''}</div>`;
+  const filas=vs.map(v=>{
     const tq=depTq(v.talle);
-    const ctrl=b?`<div style="display:flex;align-items:center;gap:4px;justify-content:center;"><button class="qbtn" onclick="depRep('${tq}',-1)">−</button><b style="min-width:24px;text-align:center;">${v.reparto[a]}</b><button class="qbtn" onclick="depRep('${tq}',1)">+</button></div>`:`<div style="text-align:center;"><b>${v.reparto[a]}</b></div>`;
-    return `<div style="display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--border);"><b>${escHtml(v.talle)} <span style="font-weight:400;color:var(--muted);font-size:.72rem;">(${v.qty})</span></b>${ctrl}<div style="text-align:center;font-weight:700;">${b?v.reparto[b]:''}</div></div>`;
+    const cajaA=b?`<div style="border:2px solid var(--accent-line);border-radius:10px;padding:8px;text-align:center;"><div style="font-size:.72rem;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Van a ${escHtml(depNombreDep(a))}</div><div style="display:flex;align-items:center;justify-content:center;gap:8px;"><button class="qbtn" onclick="depRep('${tq}',-1)">−</button><b style="font-size:1.25rem;min-width:28px;">${v.reparto[a]}</b><button class="qbtn" onclick="depRep('${tq}',1)">+</button></div></div>`
+      :`<div style="border:2px solid var(--accent-line);border-radius:10px;padding:8px;text-align:center;"><div style="font-size:.72rem;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Van a ${escHtml(depNombreDep(a))}</div><b style="font-size:1.25rem;">${v.reparto[a]}</b></div>`;
+    const cajaB=b?`<div style="border:1px dashed var(--border);border-radius:10px;padding:8px;text-align:center;background:var(--surface2);"><div style="font-size:.72rem;font-weight:700;text-transform:uppercase;margin-bottom:4px;">Van a ${escHtml(depNombreDep(b))}</div><b style="font-size:1.25rem;">${v.reparto[b]}</b><div style="font-size:.68rem;color:var(--muted);">las que sobran</div></div>`:'';
+    return `<div style="border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;"><div style="display:flex;justify-content:space-between;align-items:center;"><b>Talle ${escHtml(v.talle)}</b><span style="font-size:.82rem;color:var(--muted);">Llegaron <b style="color:var(--text);">${v.qty}</b></span></div><div style="display:grid;grid-template-columns:${b?'1fr 1fr':'1fr'};gap:8px;">${cajaA}${cajaB}</div></div>`;
   }).join('');
-  return cab+(filas||'<div style="color:var(--muted);font-size:.8rem;padding-top:6px;">Poné cantidades en el paso 2 para repartirlas.</div>');
+  return resumen+filas;
 }
 function depHtmlAccion(probs){
   const off=probs.length;
@@ -2356,9 +2361,10 @@ function renderDeposito(){
       <div style="font-size:.75rem;color:var(--muted);">SKU = código de marca + código de fábrica + talle. Si dejás vacío el código de barras, se asigna uno interno correlativo (13 dígitos).</div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="font-weight:700;">3 · Dónde queda <span style="font-weight:400;color:var(--muted);font-size:.8rem;">(con − / + repartís las unidades; el otro depósito recibe lo que sobra)</span></div>
+      <div style="font-weight:700;">3 · Dónde queda</div>
+      <div style="font-size:.82rem;color:var(--muted);">Por cada talle, tocá − o + para elegir cuántas unidades van al primer depósito. Las que sobran van solas al otro.</div>
       <div id="depReparto" style="display:flex;flex-direction:column;"></div>
-      <div style="display:flex;gap:9px;flex-wrap:wrap;">${depIdsOrden().map(id=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">Sector en ${escHtml(depNombreDep(id))}</div><select class="inp" onchange="depSecSet('${id}',this.value)"><option value="">— Sin sector —</option>${Object.values(sectoresDB[id]||{}).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(sc=>`<option value="${sc.id}"${f.depSec[id]===sc.id?' selected':''}>${escHtml(sc.nombre)}</option>`).join('')}</select></div>`).join('')}</div>
+      <div style="display:flex;gap:9px;flex-wrap:wrap;">${depIdsOrden().map(id=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">Sector en ${escHtml(depNombreDep(id))} (opcional)</div><select class="inp" onchange="depSecSet('${id}',this.value)"><option value="">— Sin sector —</option>${Object.values(sectoresDB[id]||{}).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(sc=>`<option value="${sc.id}"${f.depSec[id]===sc.id?' selected':''}>${escHtml(sc.nombre)}</option>`).join('')}</select></div>`).join('')}</div>
       <div id="depAccion" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;">
