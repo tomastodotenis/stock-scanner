@@ -474,6 +474,19 @@
         </div>
       </div>
 
+      <!-- Catálogo propio (solo admin) -->
+      <div id="catPropioBloque" style="display:none;">
+        <div class="slabel">Catálogo propio · copias de seguridad</div>
+        <div class="card" style="padding:13px;">
+          <div style="font-size:.76rem;color:var(--muted);line-height:1.5;margin-bottom:9px;">La sincronización con Odoo solo suma productos: nunca borra lo que la app ya conoce. Si Odoo trae mucho menos de lo normal, se frena sola.</div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px;">
+            <button class="btn btn-ghost btn-sm" onclick="catBkGuardar()">💾 Guardar copia ahora</button>
+            <button class="btn btn-ghost btn-sm" onclick="catCargarRecuperados()">♻️ Cargar productos recuperados</button>
+          </div>
+          <div id="catBkList" style="font-size:.78rem;color:var(--muted);">Cargando copias...</div>
+        </div>
+      </div>
+
       <!-- Búsqueda puntual en Odoo -->
       <div class="slabel">Buscar producto puntual en Odoo</div>
       <div style="display:flex;gap:7px;">
@@ -1515,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026111739';
+const APP_BUILD = '2026113041';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -1926,9 +1939,60 @@ function chunkCatalogJson(json){
   }
   return chunks;
 }
-async function uploadCatalogToCloud(cnt,upd){
+// ── CATÁLOGO PROPIO: la app no depende de que Odoo conserve los códigos ──
+const CAT_BK_SLOTS=3,CAT_BK_MIN_MS=20*3600*1000;
+// Suma lo nuevo sin borrar nada: lo que la app ya conocía se conserva; si Odoo trae un dato vacío, no pisa el que había.
+function mergeCatalogo(base,nuevo){
+  const out={...base};
+  for(const k of Object.keys(nuevo)){
+    const e=nuevo[k],o=base[k];
+    if(!o){out[k]=e;continue;}
+    const m={...e,name:e.name||o.name,sku:e.sku||o.sku||'',barcode:e.barcode||o.barcode||'',talle:e.talle||o.talle||'',canonical:e.canonical||o.canonical};
+    out[k]=m;if(m.sku)out[m.sku]=m;if(m.barcode)out[m.barcode]=m;
+  }
+  return out;
+}
+async function backupCatalogoNube(forzar){
   try{
-    const{db,doc,setDoc,getDocs,collection,writeBatch}=fb();
+    const{db,doc,getDoc,setDoc,deleteDoc,writeBatch}=fb();
+    const cm=await getDoc(doc(db,'config','catalogo_meta'));
+    if(!cm.exists())return false;
+    const meta=cm.data();
+    const bm=await getDoc(doc(db,'config','catalogo_bk_meta'));
+    const slots=Array.from({length:CAT_BK_SLOTS},(_,i)=>(bm.exists()&&bm.data().slots||[])[i]||null);
+    const ultimo=slots.reduce((a,x)=>Math.max(a,x?new Date(x.hecho).getTime():0),0);
+    const maxCount=slots.reduce((a,x)=>Math.max(a,x?.count||0),0);
+    if(!forzar){
+      if(Date.now()-ultimo<CAT_BK_MIN_MS)return false;
+      if(maxCount&&(meta.count||0)<maxCount*0.8)return false; // la nube ya está achicada: no se rota una copia buena por una mala
+    }
+    let slot=0,t=Infinity;
+    for(let i=0;i<CAT_BK_SLOTS;i++){const h=slots[i]?new Date(slots[i].hecho).getTime():0;if(h<t){t=h;slot=i;}}
+    let batch=writeBatch(db),ops=0,bytes=0;
+    for(let i=0;i<(meta.chunks||0);i++){
+      const c=await getDoc(doc(db,'catalogo_chunks','chunk_'+i));
+      if(!c.exists())throw new Error('falta el fragmento '+i);
+      const d=c.data().data,b=_enc.encode(d).length;
+      if(ops>0&&(ops>=400||bytes+b>BATCH_MAX_BYTES)){await batch.commit();batch=writeBatch(db);ops=0;bytes=0;}
+      batch.set(doc(db,'catalogo_bk','s'+slot+'_'+i),{data:d});ops++;bytes+=b;
+    }
+    if(ops)await batch.commit();
+    for(let i=meta.chunks||0;i<(slots[slot]?.chunks||0);i++){try{await deleteDoc(doc(db,'catalogo_bk','s'+slot+'_'+i));}catch(e){}}
+    slots[slot]={upd:meta.upd,count:meta.count||0,chunks:meta.chunks||0,hecho:new Date().toISOString()};
+    await setDoc(doc(db,'config','catalogo_bk_meta'),{slots});
+    return true;
+  }catch(e){console.error('backup catálogo',e);return false;}
+}
+async function uploadCatalogToCloud(cnt,upd,sinGuardas){
+  try{
+    const{db,doc,setDoc,getDoc,getDocs,collection,writeBatch}=fb();
+    if(!sinGuardas){
+      // Freno: nunca reemplaza la copia de la nube por una bastante más chica.
+      try{const cm=await getDoc(doc(db,'config','catalogo_meta'));
+        if(cm.exists()&&(cm.data().count||0)>1000&&cnt<cm.data().count*0.8){console.warn('catálogo no subido: más chico que el de la nube',cnt,cm.data().count);return false;}
+      }catch(e){}
+      await backupCatalogoNube(false);
+    }
     const json=JSON.stringify(catalog);
     const chunks=chunkCatalogJson(json);
     // 1) Sube los chunks NUEVOS primero. Si algo falla acá, la nube todavía tiene el catálogo viejo intacto
@@ -1957,6 +2021,11 @@ async function uploadCatalogToCloud(cnt,upd){
     if(ops>0)await batch.commit();
     // 3) Recién ahora actualiza el puntero. Si algo de arriba falló, el meta viejo sigue apuntando a datos válidos.
     await setDoc(doc(db,'config','catalogo_meta'),{upd,count:cnt,chunks:chunks.length,por:getDisplayName?.()||currentUser?.email||''});
+    // Los productos guardados al instante ya viajan dentro del catálogo completo: se limpia la lista chica (solo si todos están incluidos).
+    try{const ns=await getDoc(doc(db,'config','catalogo_nuevos'));
+      const it=(ns.exists()&&ns.data().items)||{};
+      if(Object.keys(it).length&&Object.values(it).every(e=>e&&catalog[e.canonical]))await setDoc(doc(db,'config','catalogo_nuevos'),{items:{},upd:new Date().toISOString()});
+    }catch(e){}
     return true;
   }catch(e){console.error('uploadCatalogToCloud',e);return false;}
 }
@@ -1978,7 +2047,36 @@ async function syncCatalogFromCloud(remoteMeta){
     if(localMeta)showToast('Catálogo actualizado desde otro dispositivo','ok');
   }catch(e){console.error(e);}
 }
+// ── Guardado instantáneo: cada producto nuevo que aparece se guarda enseguida en la base de la app ──
+let _catIdbT=null,unsubCatNuevos=null;
+function catGuardarIdbDebounce(){clearTimeout(_catIdbT);_catIdbT=setTimeout(()=>{idbSet('ss_catalog',catalog).catch(()=>{});},3000);}
+function catClaveNuevo(k){return String(k).replace(/[.\/\[\]*`~]/g,'_').slice(0,120);}
+async function catGuardarNuevo(entry){
+  if(!entry||!entry.canonical)return;
+  catGuardarIdbDebounce();
+  try{
+    const{db,doc,setDoc}=fb();
+    await setDoc(doc(db,'config','catalogo_nuevos'),{items:{[catClaveNuevo(entry.canonical)]:{name:entry.name||'',sku:entry.sku||'',barcode:entry.barcode||'',talle:entry.talle||'',canonical:entry.canonical}},upd:new Date().toISOString()},{merge:true});
+  }catch(e){console.error('guardado instantáneo',e);}
+}
+function fbListenCatalogoNuevos(){
+  if(unsubCatNuevos)unsubCatNuevos();
+  try{
+    const{db,doc,onSnapshot}=fb();
+    unsubCatNuevos=onSnapshot(doc(db,'config','catalogo_nuevos'),snap=>{
+      const it=(snap.exists()&&snap.data().items)||{};let n=0;
+      Object.values(it).forEach(e=>{
+        if(!e||!e.canonical)return;
+        if(catalog[e.canonical]&&(catalog[e.canonical].sku||!e.sku))return;
+        const m={name:e.name,sku:e.sku||'',barcode:e.barcode||'',talle:e.talle||'',canonical:e.canonical};
+        catalog[e.canonical]=m;if(m.sku)catalog[m.sku]=m;if(m.barcode)catalog[m.barcode]=m;n++;
+      });
+      if(n){updateHeader();catGuardarIdbDebounce();}
+    },e=>console.error('catalogo_nuevos',e));
+  }catch(e){console.error(e);}
+}
 function fbListenCatalog(){
+  fbListenCatalogoNuevos();
   if(unsubCatalog)unsubCatalog();
   try{
     const{db,doc,onSnapshot}=fb();
@@ -5029,7 +5127,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5457,7 +5555,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -6193,8 +6291,23 @@ window.syncCatalogFromOdoo = async function(silent=false){
       if(hasMore) await new Promise(r => setTimeout(r, 100));
     }
 
-    // Save to IndexedDB (supports large datasets)
-    catalog = { ...newCatalog };
+    // Freno: si Odoo trae bastante menos de lo que la app ya conoce, algo anda mal en Odoo.
+    const prevN=Object.keys(catalog).length,newN=Object.keys(newCatalog).length;
+    if(prevN>1000&&newN<prevN*0.8){
+      const msg=`Odoo devolvió ${newN.toLocaleString()} códigos y la app ya conoce ${prevN.toLocaleString()}`;
+      if(silent){
+        if(status)status.textContent='⚠️ '+msg+'. No se actualizó nada.';
+        console.warn('Auto-sync frenado:',msg);
+        setTimeout(autoSyncCatalog,SYNC_INTERVAL_MS);
+        return;
+      }
+      if(!confirm(msg+'.\n\nPuede ser que Odoo haya perdido códigos. ¿Sumar igual lo que trajo? (No se borra nada de lo que la app ya tiene.)')){
+        if(label)label.textContent='Cancelado: no se cambió nada.';
+        return;
+      }
+    }
+    // Save to IndexedDB (supports large datasets). Solo suma: nunca se pierde un producto que la app ya conocía.
+    catalog = mergeCatalogo(catalog,newCatalog);
     await idbSet('ss_catalog', catalog);
     // Remove from localStorage if it was there (too small for 56k products)
     try { localStorage.removeItem('ss_catalog'); } catch(e) {}
@@ -6215,7 +6328,7 @@ window.syncCatalogFromOdoo = async function(silent=false){
       }
       if(subir){
         if(status&&!silent) status.textContent='☁️ Subiendo a los demás dispositivos...';
-        const okNube=await uploadCatalogToCloud(totalLoaded,nowDate.toISOString());
+        const okNube=await uploadCatalogToCloud(Object.keys(catalog).length,nowDate.toISOString());
         if(!silent) showToast(okNube?'☁️ Catálogo enviado a todos los dispositivos':'No se pudo enviar a los demás dispositivos (revisá la conexión)',okNube?'ok':'err');
       }
     }catch(e){console.error('subida catálogo Odoo',e);}
@@ -6242,6 +6355,69 @@ window.syncCatalogFromOdoo = async function(silent=false){
       setTimeout(() => { if(progress)progress.style.display='none'; }, 3000);
     }
   }
+};
+
+// ── CATÁLOGO PROPIO: copias y recuperados (admin) ──
+async function catBkRender(){
+  const el=document.getElementById('catBkList');if(!el)return;
+  try{
+    const{db,doc,getDoc}=fb();
+    const bm=await getDoc(doc(db,'config','catalogo_bk_meta'));
+    const sl=(bm.exists()&&bm.data().slots||[]).map((x,i)=>x?{...x,i}:null).filter(Boolean).sort((a,b)=>new Date(b.hecho)-new Date(a.hecho));
+    if(!sl.length){el.textContent='Todavía no hay copias. Se guarda una sola por día, antes de actualizar el catálogo en la nube.';return;}
+    el.innerHTML=sl.map(x=>{const d=new Date(x.hecho);return `<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 0;border-top:1px solid var(--border);"><span>${d.toLocaleDateString('es-AR')} ${d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})} · ${(x.count||0).toLocaleString()} códigos</span><button class="btn btn-ghost btn-sm" onclick="catBkRestaurar(${x.i})">Restaurar</button></div>`;}).join('');
+  }catch(e){el.textContent='No se pudieron leer las copias.';}
+}
+window.catBkGuardar=async function(){
+  if(!isAdmin){showToast('Solo admin','err');return;}
+  showToast('Guardando copia...','ok');
+  const ok=await backupCatalogoNube(true);
+  showToast(ok?'✅ Copia guardada':'No se pudo guardar la copia',ok?'ok':'err');
+  catBkRender();
+};
+window.catBkRestaurar=async function(slot){
+  if(!isAdmin){showToast('Solo admin','err');return;}
+  if(!confirm('¿Restaurar esta copia? Reemplaza el catálogo actual (en la nube y en todos los dispositivos).'))return;
+  try{
+    const{db,doc,getDoc}=fb();
+    const bm=await getDoc(doc(db,'config','catalogo_bk_meta'));
+    const x=bm.exists()&&(bm.data().slots||[])[slot];
+    if(!x){showToast('Copia no encontrada','err');return;}
+    let json='';
+    for(let i=0;i<x.chunks;i++){const c=await getDoc(doc(db,'catalogo_bk','s'+slot+'_'+i));if(!c.exists())throw new Error('falta un fragmento');json+=c.data().data;}
+    const obj=JSON.parse(json);
+    await backupCatalogoNube(true); // guarda el estado actual antes de reemplazarlo
+    catalog=obj;await idbSet('ss_catalog',catalog);
+    const nowIso=new Date().toISOString();
+    try{await idbSet('ss_catalog_meta',{upd:nowIso});}catch(e){}
+    const ok=await uploadCatalogToCloud(Object.keys(catalog).length,nowIso,true);
+    updateHeader();renderStock();
+    showToast(ok?'✅ Copia restaurada':'Restaurada acá, pero no se pudo subir a la nube',ok?'ok':'err');
+    catBkRender();
+  }catch(e){console.error(e);showToast('No se pudo restaurar: '+e.message,'err');}
+};
+window.catCargarRecuperados=async function(){
+  if(!isAdmin){showToast('Solo admin','err');return;}
+  try{
+    const r=await fetch('catalogo-recuperado.json?v='+APP_BUILD);
+    if(!r.ok)throw new Error('falta catalogo-recuperado.json en el repo');
+    const L=await r.json();
+    const nuevo={};let agregados=0,yaEstaban=0;
+    L.forEach(([c,n,t,sk])=>{
+      if(!c||catalog[c]){yaEstaban++;return;}
+      const e={name:n,sku:sk||'',barcode:(c===sk?'':c),talle:t||'',canonical:c};
+      nuevo[c]=e;if(sk&&!catalog[sk])nuevo[sk]=e;agregados++;
+    });
+    if(!agregados){showToast('Ya estaban todos ('+yaEstaban+')','ok');return;}
+    if(!confirm(`Se van a sumar ${agregados} productos recuperados al catálogo (${yaEstaban} ya estaban). ¿Seguir?`))return;
+    catalog=mergeCatalogo(catalog,nuevo);
+    await idbSet('ss_catalog',catalog);
+    const nowIso=new Date().toISOString();
+    try{await idbSet('ss_catalog_meta',{upd:nowIso});}catch(e){}
+    const ok=await uploadCatalogToCloud(Object.keys(catalog).length,nowIso);
+    updateHeader();renderStock();
+    showToast(`✅ ${agregados} productos recuperados`+(ok?'':' (falta subir a la nube)'),ok?'ok':'err');
+  }catch(e){console.error(e);showToast('No se pudo cargar: '+e.message,'err');}
 };
 
 // ── ODOO SEARCH UI ──
@@ -6271,7 +6447,7 @@ window.addOdooProduct=async function(p){
   catalog[canonical]=entry;
   if(p.barcode)catalog[p.barcode]=entry;
   if(p.sku&&p.sku!==p.barcode)catalog[p.sku]=entry;
-  try { await idbSet('ss_catalog', catalog); } catch(e) {}
+  catGuardarNuevo(entry);
   updateHeader();
   showToast(`✅ ${p.name} agregado al catálogo`,'ok');
   document.getElementById('odooSearchResults').style.display='none';
@@ -6290,6 +6466,7 @@ async function lookupOdoo(code){
       catalog[code]=entry;
       if(p.barcode&&p.barcode!==code)catalog[p.barcode]=entry;
       if(p.sku&&p.sku!==code)catalog[p.sku]=entry;
+      catGuardarNuevo(entry);
       return entry;
     }
     return null;
