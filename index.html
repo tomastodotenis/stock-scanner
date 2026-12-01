@@ -1528,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120144';
+const APP_BUILD = '2026120145';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2217,7 +2217,7 @@ let depForm={};
 let depCaracAbierta=false;
 try{depCaracAbierta=localStorage.getItem('ss_dep_carac')==='1';}catch(e){}
 window.depCaracToggle=function(abierta){depCaracAbierta=abierta;try{localStorage.setItem('ss_dep_carac',abierta?'1':'0');}catch(e){}};
-function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{},precio:'',titulo:'',fotos:null};}
+function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',codTalle:false,matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{},precio:'',titulo:'',fotos:null};}
 depForm=depFormNuevo();
 function depLimpiar(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function depCodigoMarca(m){
@@ -2251,7 +2251,7 @@ function depBorradorMeli(f,vars){
     condition:'new',currency_id:'ARS',
     price:parseFloat(String(f.precio).replace(',','.'))||0,
     available_quantity:total,
-    attributes:[attr('BRAND',f.marca),attr('MODEL',f.modelo),attr('GENDER',f.genero),attr('COLOR',f.color||f.colorNom),attr('MAIN_MATERIAL',f.matp),attr('SELLER_SKU',depLimpiar(f.codMarca)+depLimpiar(f.cod))].filter(Boolean),
+    attributes:[attr('BRAND',f.marca),attr('MODEL',f.modelo),attr('GENDER',f.genero),attr('COLOR',f.color||f.colorNom),attr('MAIN_MATERIAL',f.matp),attr('SELLER_SKU',f.codTalle?'':depLimpiar(f.codMarca)+depLimpiar(f.cod))].filter(Boolean),
     pictures:((f.fotos&&f.fotos.items)||[]).map(x=>({drive_id:x.id,name:x.name})),
     variations:vars.filter(v=>v.qty>0).map(v=>({
       attribute_combinations:[{id:'SIZE',value_name:v.talle}],
@@ -2285,7 +2285,7 @@ function depFotosBoxHtml(ing){
 function depIngreso(id){return (depPrueba.ingresos||[]).find(x=>x.id===id);}
 function depFormDeIngreso(g){
   const a=g.atributos||{};
-  return {cat:g.categoria||'',tipoNom:g.tipoNom||'',marca:g.marca||'',codMarca:g.codMarca||'',genero:g.genero||'',modelo:g.modelo||'',colorNom:g.colorNombre||'',color:a.color||'',cod:g.codFabrica||'',matp:a.materialPrincipal||'',titulo:g.titulo||'',precio:g.precio||'',fotos:g.fotos||null};
+  return {cat:g.categoria||'',tipoNom:g.tipoNom||'',marca:g.marca||'',codMarca:g.codMarca||'',genero:g.genero||'',modelo:g.modelo||'',colorNom:g.colorNombre||'',color:a.color||'',cod:g.codFabrica||'',codTalle:!!g.codPorTalle,matp:a.materialPrincipal||'',titulo:g.titulo||'',precio:g.precio||'',fotos:g.fotos||null};
 }
 function depPubBorrador(g){return depBorradorMeli(depFormDeIngreso(g),g.variantes||[]);}
 function depPubEstado(g){
@@ -2374,7 +2374,7 @@ function depArmarVariantes(f,proxBarcode){
     let bc=manual,interno=false;
     if(!bc){prox++;bc=depBarcodeInterno(prox);interno=true;}
     const qty=Math.max(0,parseInt(x.qty,10)||0);
-    return {talle:t,qty,reparto:depRepartoDe(x,qty),sku:depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
+    return {talle:t,qty,reparto:depRepartoDe(x,qty),cod:String(x.cod||'').trim(),sku:f.codTalle?depSkuDe(f.codMarca,x.cod,''):depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
   });
   return {variantes:out,proxBarcode:prox};
 }
@@ -2383,7 +2383,8 @@ function depProblemas(f,vars){
   if(!f.cat)p.push('Falta la categoría');
   if(!f.marca)p.push('Falta la marca');
   if(!f.codMarca)p.push('Falta el código de marca (3 letras)');
-  if(!f.cod)p.push('Falta el código de fábrica');
+  if(f.codTalle){if(vars.some(v=>!v.cod))p.push('Falta el código de fábrica de algún talle');}
+  else if(!f.cod)p.push('Falta el código de fábrica');
   if(!String(f.modelo||'').trim())p.push('Falta el modelo');
   if(!vars.length)p.push('Elegí al menos un talle');
   else if(!vars.some(v=>v.qty>0))p.push('Poné al menos 1 unidad');
@@ -2437,6 +2438,7 @@ function depHtmlFilas(prev){
       <span style="font-size:.76rem;word-break:break-all;color:${d.sku?'var(--danger)':'var(--text)'};">${escHtml(v.sku)}${d.sku?' ⚠️ ya existe':''}</span>
       
       <div style="display:flex;align-items:center;gap:4px;justify-content:flex-end;"><button class="qbtn" onclick="depQty('${tq}',-1)">−</button><b style="min-width:24px;text-align:center;">${v.qty}</b><button class="qbtn" onclick="depQty('${tq}',1)">+</button></div>
+      ${depForm.codTalle?`<input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="Código de fábrica de este talle" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].cod)||'')}" onchange="depTalleCampo('${tq}','cod',this.value)" />`:''}
       <input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="${escHtml(v.interno?'Código de barras (vacío = interno '+v.barcode+')':'Código de barras')}" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].barcode)||'')}" onchange="depTalleCampo('${tq}','barcode',this.value)" />
     </div>`;}).join('')||'<div style="color:var(--muted);font-size:.8rem;">Todavía no elegiste talles.</div>';
 }
@@ -2495,12 +2497,13 @@ function renderDeposito(){
       <div style="display:flex;gap:9px;flex-wrap:wrap;">
         ${F('Categoría',sel('cat',D.cats,'— Elegí —'))}
         ${F('Tipo (va en el nombre)',txt('tipoNom','Zapatilla'))}
-        ${F('Marca',txt('marca','Hoka','list="depMarcas"')+`<datalist id="depMarcas">${marcas.map(m=>`<option value="${escHtml(m)}">`).join('')}</datalist>`)}
+        ${F('Marca',txt('marca','Hoka','list="depMarcas" onchange="depMarcaCambio()"')+`<datalist id="depMarcas">${marcas.map(m=>`<option value="${escHtml(m)}">`).join('')}</datalist>`)}
         ${F('Código de marca',txt('codMarca','HKA','id="depCodMarca" maxlength="4"'))}
         ${F('Género',sel('genero',D.genero,'— Elegí —'))}
         ${F('Modelo',txt('modelo','Bondi 9'))}
         ${F('Color (va en el nombre)',txt('colorNom','Negra Blanca'))}
-        ${F('Código de fábrica',txt('cod','1162011BWHT'))}
+        ${F('Código de fábrica',f.codTalle?'<div style="font-size:.78rem;color:var(--muted);padding:8px 0;">Se carga en cada talle (paso 2)</div>':txt('cod','1162011BWHT'))}
+        <label style="flex-basis:100%;font-size:.82rem;display:flex;gap:7px;align-items:center;"><input type="checkbox" ${f.codTalle?'checked':''} onchange="depCodTalle(this.checked)" /> Esta marca tiene un código de fábrica distinto por talle</label>
       </div>
       <div style="font-size:.8rem;color:var(--muted);">Nombre: <b id="depNombre" style="color:var(--text);">${escHtml(depNombreDe(f))||'—'}</b></div>
       <details${depCaracAbierta?' open':''} ontoggle="depCaracToggle(this.open)"><summary class="slabel" style="cursor:pointer;">Características (opcionales)</summary>
@@ -2554,6 +2557,18 @@ window.depSetMayus=function(el,k){
   if(nv!==el.value){const pos=el.selectionStart;el.value=nv;try{el.setSelectionRange(pos,pos);}catch(e){}}
   depSet(k,nv,true);
 };
+// La marca recuerda si usa un código de fábrica por talle (se guarda en este dispositivo).
+function depMarcasTalle(){try{return JSON.parse(localStorage.getItem('depMarcasTalle')||'{}');}catch(e){return {};}}
+window.depCodTalle=function(on){
+  depForm.codTalle=!!on;
+  const m=depLimpiar(depForm.marca);
+  if(m){const d=depMarcasTalle();if(on)d[m]=1;else delete d[m];try{localStorage.setItem('depMarcasTalle',JSON.stringify(d));}catch(e){}}
+  renderDeposito();
+};
+window.depMarcaCambio=function(){
+  const on=!!depMarcasTalle()[depLimpiar(depForm.marca)];
+  if(on!==!!depForm.codTalle){depForm.codTalle=on;renderDeposito();}
+};
 window.depSet=function(k,v,live){
   depForm[k]=v;
   if(k==='cat'&&!depForm.tipoNom)depForm.tipoNom=depTipoDeCat(v);
@@ -2592,7 +2607,7 @@ window.depGuardar=async function(){
   const deps=depIdsOrden().map(id=>{const sc=f.depSec[id]&&sectoresDB[id]&&sectoresDB[id][f.depSec[id]];return {depId:id,depNombre:depNombreDep(id),sectorId:f.depSec[id]||'',sectorNombre:sc?sc.nombre:'',unidades:prev.variantes.reduce((a,v)=>a+(v.reparto[id]||0),0)};});
   const ing={
     id:'p'+Date.now(),fecha:new Date().toISOString(),usuario:getDisplayName(),modo:'prueba',
-    nombre:depNombreDe(f),titulo:(f.titulo||depTituloAuto(f)).slice(0,60),tipoNom:f.tipoNom,precio:'',fotos:null,categoria:f.cat,marca:f.marca,codMarca:f.codMarca,genero:f.genero,modelo:f.modelo,colorNombre:f.colorNom,codFabrica:f.cod,
+    nombre:depNombreDe(f),titulo:(f.titulo||depTituloAuto(f)).slice(0,60),tipoNom:f.tipoNom,precio:'',fotos:null,categoria:f.cat,marca:f.marca,codMarca:f.codMarca,genero:f.genero,modelo:f.modelo,colorNombre:f.colorNom,codFabrica:f.cod,codPorTalle:!!f.codTalle,
     atributos:{color:f.color,materialPrincipal:f.matp,materialSuela:f.suela,materialInterior:f.inter,origen:f.origen,disciplina:f.disc},
     depositos:deps,
     variantes:prev.variantes.map(v=>({talle:v.talle,qty:v.qty,reparto:v.reparto,sku:v.sku,barcode:v.barcode,interno:!!v.interno}))

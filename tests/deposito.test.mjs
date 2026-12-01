@@ -247,3 +247,22 @@ test('Depósito: color y título arrancan cada palabra con mayúscula', async ()
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: marca con código de fábrica distinto por talle', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate((D) => {
+      depDatos = D; catalog = {};
+      const f = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Nike', codMarca: 'NIK', genero: 'Hombre', modelo: 'Pegasus', colorNom: 'Negra', codTalle: true, talles: { '9': { qty: 1, barcode: '', cod: 'DV3853-001-9' }, '10': { qty: 1, barcode: '' } } });
+      const a = depArmarVariantes(f, 100);
+      const sinCod = depProblemas(f, a.variantes);
+      f.talles['10'].cod = 'DV3853-001-10';
+      const b = depArmarVariantes(f, 100);
+      return { skus: b.variantes.map(v => v.sku), sinCod, ok: depProblemas(f, b.variantes) };
+    }, datos);
+    assert.deepEqual(r.skus, ['NIKDV3853001' + '9', 'NIKDV385300110']);
+    assert.ok(r.sinCod.some(p => /código de fábrica de algún talle/.test(p)));
+    assert.ok(!r.ok.some(p => /código de fábrica/.test(p)));
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
