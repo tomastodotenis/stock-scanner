@@ -181,7 +181,7 @@ test('Depósito: borrador de publicación de MeLi', async () => {
       const b = depBorradorMeli(f, v);
       return { title: b.title, price: b.price, total: b.available_quantity, nvar: b.variations.length, gtin9: b.variations[0].attributes.map(a => a.id), gtin10: b.variations[1].attributes.map(a => a.id), probs: depProblemasMeli(b), largo: depBorradorMeli(Object.assign({}, f, { titulo: 'x'.repeat(80) }), v).title.length };
     });
-    assert.equal(r.title, 'Zapatilla Hoka Bondi 9 Hombre Negra Blanca');
+    assert.equal(r.title, 'Zapatilla Hoka Hombre Bondi 9 Negra Blanca');
     assert.equal(r.price, 150000); assert.equal(r.total, 3); assert.equal(r.nvar, 2);
     assert.deepEqual(r.gtin9, ['SELLER_SKU', 'GTIN']);
     assert.deepEqual(r.gtin10, ['SELLER_SKU'], 'el código interno no se manda como GTIN');

@@ -1528,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120145';
+const APP_BUILD = '2026120146';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2238,7 +2238,7 @@ function depTipoDeCat(cat){
 function depNombreDe(f){return [f.tipoNom,f.marca,f.genero,f.modelo,f.colorNom].map(x=>String(x||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ');}
 // ── Borrador de publicación para MercadoLibre (solo vista previa: todavía no se manda nada a MeLi) ──
 function depTituloAuto(f){
-  const t=[f.tipoNom,f.marca,f.modelo,f.genero,f.colorNom].map(x=>String(x||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ');
+  const t=[f.tipoNom,f.marca,f.genero,f.modelo,f.colorNom].map(x=>String(x||'').trim()).filter(Boolean).join(' ').replace(/\s+/g,' ');
   return t.slice(0,60);
 }
 function depBorradorMeli(f,vars){
@@ -2468,6 +2468,8 @@ function depActualizarLive(){
   const prev=depArmarVariantes(depForm,depPrueba.proxBarcode), probs=depProblemas(depForm,prev.variantes);
   const set=(id,h)=>{const e=document.getElementById(id);if(e)e.innerHTML=h;};
   set('depNombre',escHtml(depNombreDe(depForm))||'—');
+  set('depTituloSug',escHtml(depTituloAuto(depForm))||'—');
+  {const e=document.getElementById('depTituloInp');if(e)e.placeholder=depTituloAuto(depForm)||'Se arma solo';}
   set('depFilas',depHtmlFilas(prev));
   set('depReparto',depHtmlReparto(prev));
   set('depAccion',depHtmlAccion(probs));
@@ -2533,7 +2535,9 @@ function renderDeposito(){
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;">
       <div style="font-weight:700;">4 · Título de la publicación</div>
-      ${F('Título (máx. 60)',`<input class="inp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSetMayus(this,'titulo')" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
+      <div style="font-size:.8rem;color:var(--muted);">Sugerido: <b id="depTituloSug" style="color:var(--text);">${escHtml(depTituloAuto(f))||'—'}</b></div>
+      ${F('Escribirlo a mano (máx. 60). Si lo dejás vacío se usa el sugerido',`<input class="inp" id="depTituloInp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSetMayus(this,'titulo')" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
+      <div><button class="btn btn-ghost btn-sm" onclick="depTituloUsar()">✏️ Copiar el sugerido para editarlo</button></div>
       <div style="font-size:.78rem;color:var(--muted);">El precio y las fotos se completan después, en "Pendientes de publicar" (más abajo), cuando las fotos ya estén en el Drive.</div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:8px;">
@@ -2552,6 +2556,10 @@ function renderDeposito(){
 }
 // Cada palabra empieza con mayúscula (al arrancar y después de cada espacio); el resto queda como se escribió.
 function depMayus(v){return String(v||'').replace(/(^|\s)(\S)/g,(m,e,l)=>e+l.toLocaleUpperCase('es'));}
+window.depTituloUsar=function(){
+  depForm.titulo=depTituloAuto(depForm);
+  const e=document.getElementById('depTituloInp');if(e){e.value=depForm.titulo;e.focus();}
+};
 window.depSetMayus=function(el,k){
   const nv=depMayus(el.value);
   if(nv!==el.value){const pos=el.selectionStart;el.value=nv;try{el.setSelectionRange(pos,pos);}catch(e){}}
