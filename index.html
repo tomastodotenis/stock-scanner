@@ -1528,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120142';
+const APP_BUILD = '2026120143';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2217,7 +2217,7 @@ let depForm={};
 let depCaracAbierta=false;
 try{depCaracAbierta=localStorage.getItem('ss_dep_carac')==='1';}catch(e){}
 window.depCaracToggle=function(abierta){depCaracAbierta=abierta;try{localStorage.setItem('ss_dep_carac',abierta?'1':'0');}catch(e){}};
-function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{},precio:'',titulo:''};}
+function depFormNuevo(){return {cat:'',tipoNom:'',marca:'',codMarca:'',genero:'',modelo:'',colorNom:'',color:'',cod:'',matp:'',suela:'',inter:'',origen:'',disc:'',talles:{},depSec:{},precio:'',titulo:'',fotos:null};}
 depForm=depFormNuevo();
 function depLimpiar(s){return String(s==null?'':s).toUpperCase().replace(/[^A-Z0-9]/g,'');}
 function depCodigoMarca(m){
@@ -2252,6 +2252,7 @@ function depBorradorMeli(f,vars){
     price:parseFloat(String(f.precio).replace(',','.'))||0,
     available_quantity:total,
     attributes:[attr('BRAND',f.marca),attr('MODEL',f.modelo),attr('GENDER',f.genero),attr('COLOR',f.color||f.colorNom),attr('MAIN_MATERIAL',f.matp),attr('SELLER_SKU',depLimpiar(f.codMarca)+depLimpiar(f.cod))].filter(Boolean),
+    pictures:((f.fotos&&f.fotos.items)||[]).map(x=>({drive_id:x.id,name:x.name})),
     variations:vars.filter(v=>v.qty>0).map(v=>({
       attribute_combinations:[{id:'SIZE',value_name:v.talle}],
       available_quantity:v.qty,
@@ -2259,6 +2260,22 @@ function depBorradorMeli(f,vars){
     }))
   };
 }
+// Fotos desde Drive: el módulo vive en deposito-drive.js y se carga recién al tocar el botón.
+let _depDriveP=null;
+function depDriveCargar(){
+  if(window.DepDrive)return Promise.resolve();
+  if(_depDriveP)return _depDriveP;
+  _depDriveP=new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src='deposito-drive.js?v='+APP_BUILD;sc.onload=ok;sc.onerror=()=>{_depDriveP=null;ko(new Error('Falta deposito-drive.js en el repo'));};document.head.appendChild(sc);});
+  return _depDriveP;
+}
+function depFotosBoxHtml(){
+  if(window.DepDrive)return window.DepDrive.html();
+  return '<div style="font-weight:600;font-size:.84rem;">📷 Fotos desde Drive</div><div style="font-size:.78rem;color:var(--muted);">Busca en tu carpeta "FOTOS PUBLICACIONES" la carpeta que se llame como este producto.</div><div><button class="btn btn-ghost btn-sm" onclick="depFotosBuscar()">📷 Buscar fotos en Drive</button></div>';
+}
+window.depFotosBuscar=async function(){
+  if(!isAdmin)return;
+  try{await depDriveCargar();window.DepDrive.buscar();}catch(e){showToast(e.message,'err');}
+};
 function depProblemasMeli(b){
   const p=[];
   if(!b.price)p.push('Falta el precio');
@@ -2266,7 +2283,8 @@ function depProblemasMeli(b){
   if(!b.variations.length)p.push('No hay talles con unidades');
   const sinGtin=b.variations.filter(v=>!v.attributes.some(a=>a.id==='GTIN')).length;
   if(sinGtin)p.push(sinGtin+' talle(s) sin código de barras del fabricante (MeLi pide GTIN o que se declare "sin código")');
-  p.push('Faltan las fotos (se suben aparte)');
+  if(!(depForm.fotos&&depForm.fotos.items&&depForm.fotos.items.length))p.push('Faltan las fotos (se suben aparte)');
+  else p.push('Fotos: '+depForm.fotos.items.length+' desde Drive. Se suben a MeLi en la etapa siguiente');
   return p;
 }
 function depHtmlMeli(prev){
@@ -2476,6 +2494,7 @@ function renderDeposito(){
         ${F('Precio de venta ($)',`<input class="inp" inputmode="decimal" value="${escHtml(f.precio)}" oninput="depSet('precio',this.value,true)" placeholder="150000" />`)}
         ${F('Título (máx. 60)',`<input class="inp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSetMayus(this,'titulo')" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
       </div>
+      <div id="depFotosBox" style="display:flex;flex-direction:column;gap:6px;padding:9px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">${depFotosBoxHtml()}</div>
       <div id="depMeli" style="display:flex;flex-direction:column;gap:5px;"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-ghost btn-sm" onclick="depCopiarMeli()">📋 Copiar borrador (JSON)</button>
@@ -2490,6 +2509,7 @@ function renderDeposito(){
       ${ult||'<div style="color:var(--muted);font-size:.8rem;margin-top:6px;">Todavía no hay ingresos de prueba.</div>'}
     </div>`;
   depActualizarLive();
+  if(window.DepDrive)window.DepDrive.pintar(); // vuelve a poner las miniaturas de las fotos
 }
 // Cada palabra empieza con mayúscula (al arrancar y después de cada espacio); el resto queda como se escribió.
 function depMayus(v){return String(v||'').replace(/(^|\s)(\S)/g,(m,e,l)=>e+l.toLocaleUpperCase('es'));}
@@ -2544,6 +2564,7 @@ window.depGuardar=async function(){
     nombre:depNombreDe(f),categoria:f.cat,marca:f.marca,codMarca:f.codMarca,genero:f.genero,modelo:f.modelo,colorNombre:f.colorNom,codFabrica:f.cod,
     atributos:{color:f.color,materialPrincipal:f.matp,materialSuela:f.suela,materialInterior:f.inter,origen:f.origen,disciplina:f.disc},
     depositos:deps,
+    fotosCarpeta:f.fotos?{id:f.fotos.carpetaId,nombre:f.fotos.carpeta}:null,
     publicacion:depBorradorMeli(f,prev.variantes),
     variantes:prev.variantes.map(v=>({talle:v.talle,qty:v.qty,reparto:v.reparto,sku:v.sku,barcode:v.barcode,interno:!!v.interno}))
   };
