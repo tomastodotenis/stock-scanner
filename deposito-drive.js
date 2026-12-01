@@ -6,7 +6,9 @@
   const SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
   let token = null, tokenExp = 0, gisP = null, clientId = null;
   const thumbs = {}; // id de foto -> URL local de la miniatura
-  let estado = { msg: '', cands: null, manual: '' };
+  const estados = {}; // por ingreso: { msg, cands, manual }
+  const miniLinks = {}; // id de foto -> enlace de miniatura de Drive (dura poco, solo en esta sesión)
+  const est = id => estados[id] || (estados[id] = { msg: '', cands: null, manual: '' });
 
   // ── Coincidencia de nombres (tolerante a mayúsculas, acentos y errores de tipeo chicos) ──
   const TIPOS = new Set(['zapatilla', 'zapatillas', 'sandalia', 'sandalias', 'bota', 'botas', 'botin', 'botines', 'ojota', 'ojotas', 'sueco', 'suecos', 'pancha', 'panchas', 'mocasin', 'chinela', 'chinelas', 'pantufla', 'calzado']);
@@ -112,8 +114,8 @@
   let hijos = hijosDrive; // reemplazable en las pruebas
 
   // ── Búsqueda: categoría → marca → (género) → carpetas de producto ──
-  async function buscarCandidatas(f, consultaManual) {
-    const consulta = consultaManual || depNombreDe(f);
+  // f = { cat, marca, genero }; consulta = nombre del producto a buscar
+  async function buscarCandidatas(f, consulta) {
     const cats = await hijos(ROOT_ID, 'carpetas');
     const segs = String(f.cat || '').split('/').map(x => x.trim()).filter(Boolean);
     let catsC = cats.map(c => ({ c, s: Math.max(0, ...segs.map(sg => puntaje(sg, c.name))) })).filter(x => x.s >= 0.5).sort((a, b) => b.s - a.s).map(x => x.c);
@@ -139,32 +141,30 @@
     return out.filter(x => x.score >= 0.35).sort((a, b) => b.score - a.score).slice(0, 5);
   }
 
-  // ── Pantalla ──
-  const box = () => document.getElementById('depFotosBox');
-  const btn = (txt, fn, extra) => `<button class="btn btn-ghost btn-sm" onclick="${fn}" ${extra || ''}>${txt}</button>`;
-  function html() {
-    const f = depForm, fo = f.fotos;
-    let h = '<div style="font-weight:600;font-size:.84rem;">📷 Fotos desde Drive</div>';
+  // ── Pantalla: una caja de fotos por cada ingreso en "Pendientes de publicar" ──
+  const box = id => document.getElementById('depFotosBox_' + id);
+  const ing = id => depIngreso(id);
+  const btn = (txt, fn) => `<button class="btn btn-ghost btn-sm" onclick="${fn}">${txt}</button>`;
+  function html(id) {
+    const g = ing(id), fo = g && g.fotos, e = est(id), q = "'" + id + "'";
+    let h = '';
     if (fo && fo.items && fo.items.length) {
-      h += `<div style="font-size:.78rem;color:var(--muted);">Carpeta: <b>${escHtml(fo.carpeta)}</b>${fo.ruta ? ' · ' + escHtml(fo.ruta) : ''} · ${fo.items.length} foto(s). La primera es la principal.</div>`;
-      h += '<div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0;">' + fo.items.map((x, i) => `<div style="flex:0 0 auto;text-align:center;"><img data-fid="${escHtml(x.id)}" alt="" style="width:78px;height:78px;object-fit:cover;border-radius:8px;border:2px solid ${i === 0 ? 'var(--accent-line)' : 'var(--border)'};background:var(--surface2);" /><div style="font-size:.62rem;color:var(--muted);max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(x.name)}</div></div>`).join('') + '</div>';
-      h += '<div style="display:flex;gap:7px;flex-wrap:wrap;">' + btn('🔄 Buscar otra carpeta', 'depFotosBuscar()') + btn('✖ Quitar fotos', 'depFotosQuitar()') + '</div>';
+      h += `<div style="font-size:.78rem;color:var(--muted);">📷 <b>${escHtml(fo.carpeta)}</b>${fo.ruta ? ' · ' + escHtml(fo.ruta) : ''} · ${fo.items.length} foto(s). La primera es la principal.</div>`;
+      h += '<div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0;">' + fo.items.slice(0, 8).map((x, i) => `<div style="flex:0 0 auto;text-align:center;"><img data-fid="${escHtml(x.id)}" alt="" style="width:70px;height:70px;object-fit:cover;border-radius:8px;border:2px solid ${i === 0 ? 'var(--accent-line)' : 'var(--border)'};background:var(--surface2);" /><div style="font-size:.6rem;color:var(--muted);max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(x.name)}</div></div>`).join('') + '</div>';
+      h += '<div style="display:flex;gap:7px;flex-wrap:wrap;">' + btn('🔄 Buscar otra carpeta', `depFotosBuscar(${q})`) + btn('✖ Quitar fotos', `depFotosQuitar(${q})`) + '</div>';
     } else {
-      h += '<div style="font-size:.78rem;color:var(--muted);">Busca en tu carpeta "FOTOS PUBLICACIONES" la carpeta que se llame como este producto.</div>';
-      h += btn('📷 Buscar fotos en Drive', 'depFotosBuscar()');
+      h += '<div style="font-size:.78rem;color:var(--muted);">Todavía sin fotos. Cuando estén en "FOTOS PUBLICACIONES", buscalas acá.</div>' + btn('📷 Buscar fotos en Drive', `depFotosBuscar(${q})`);
     }
-    if (estado.msg) h += `<div style="font-size:.78rem;color:var(--amber-text);">${escHtml(estado.msg)}</div>`;
-    if (estado.cands) {
-      if (estado.cands.length) {
-        h += '<div style="font-size:.78rem;">No estoy seguro de cuál es. Elegí la carpeta:</div>' + estado.cands.map((c, i) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--border);"><div style="font-size:.78rem;"><b>${escHtml(c.name)}</b><div style="color:var(--muted);font-size:.7rem;">${escHtml(c.ruta.join(' / '))} · parecido ${Math.round(c.score * 100)}%</div></div>${btn('Usar', `depFotosElegir(${i})`)}</div>`).join('');
-      }
-      h += `<div style="display:flex;gap:6px;"><input class="inp" id="depFotosManual" placeholder="Probar con otro nombre..." value="${escHtml(estado.manual)}" /><button class="btn btn-ghost btn-sm" onclick="depFotosManual()">Buscar</button></div>`;
+    if (e.msg) h += `<div style="font-size:.78rem;color:var(--amber-text);">${escHtml(e.msg)}</div>`;
+    if (e.cands) {
+      if (e.cands.length) h += '<div style="font-size:.78rem;">No estoy seguro de cuál es. Elegí la carpeta:</div>' + e.cands.map((c, i) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--border);"><div style="font-size:.78rem;"><b>${escHtml(c.name)}</b><div style="color:var(--muted);font-size:.7rem;">${escHtml(c.ruta.join(' / '))} · parecido ${Math.round(c.score * 100)}%</div></div>${btn('Usar', `depFotosElegir(${q},${i})`)}</div>`).join('');
+      h += `<div style="display:flex;gap:6px;"><input class="inp" id="depFotosManual_${escHtml(id)}" placeholder="Probar con otro nombre..." value="${escHtml(e.manual)}" /><button class="btn btn-ghost btn-sm" onclick="depFotosManual(${q})">Buscar</button></div>`;
     }
     return h;
   }
-  function pintar() {
-    const b = box(); if (!b) return;
-    b.innerHTML = html();
+  function pintar(id) {
+    const b = box(id); if (!b) return;
+    b.innerHTML = html(id);
     b.querySelectorAll('img[data-fid]').forEach(cargarMini);
   }
   async function viaBlob(img, id) {
@@ -175,40 +175,49 @@
       thumbs[id] = URL.createObjectURL(await r.blob()); img.src = thumbs[id];
     } catch (e) { img.alt = '⚠️'; }
   }
-  function cargarMini(img) {
+  async function cargarMini(img) {
     const id = img.dataset.fid;
     if (thumbs[id]) { img.src = thumbs[id]; return; }
-    const it = ((depForm.fotos || {}).items || []).find(x => x.id === id);
-    if (it && it.thumb) { img.onerror = () => { img.onerror = null; viaBlob(img, id); }; img.src = it.thumb.replace(/=s\d+/, '=s240'); }
+    let link = miniLinks[id];
+    if (!link) {
+      try { const r = await api('files/' + id, { fields: 'thumbnailLink', supportsAllDrives: 'true' }); link = (await r.json()).thumbnailLink || ''; miniLinks[id] = link; } catch (e) { /* cae al blob */ }
+    }
+    if (link) { img.onerror = () => { img.onerror = null; viaBlob(img, id); }; img.src = link.replace(/=s\d+/, '=s240'); }
     else viaBlob(img, id);
   }
-  async function usar(c) {
-    const imgs = (await hijos(c.id, 'imagenes')).sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
-    estado = { msg: '', cands: null, manual: '' };
-    if (!imgs.length) { estado.msg = `La carpeta "${c.name}" no tiene fotos.`; pintar(); return; }
-    depForm.fotos = { carpetaId: c.id, carpeta: c.name, ruta: c.ruta.join(' / '), items: imgs.map(i => ({ id: i.id, name: i.name, thumb: i.thumbnailLink || '' })) };
-    pintar();
-    depActualizarLive();
+  async function guardar(id) {
+    try { await depGuardarPrueba(); } catch (e) { console.error(e); showToast('No se pudo guardar las fotos', 'err'); }
+    depPubActualizar(id);
   }
-  async function buscar(consultaManual) {
-    const b = box(); if (!b) return;
-    estado = { msg: 'Buscando en Drive...', cands: null, manual: consultaManual || '' };
-    pintar();
+  async function usar(id, c) {
+    const g = ing(id); if (!g) return;
+    const imgs = (await hijos(c.id, 'imagenes')).sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+    const e = estados[id] = { msg: '', cands: null, manual: '' };
+    if (!imgs.length) { e.msg = `La carpeta "${c.name}" no tiene fotos.`; pintar(id); return; }
+    imgs.forEach(i => { if (i.thumbnailLink) miniLinks[i.id] = i.thumbnailLink; });
+    g.fotos = { carpetaId: c.id, carpeta: c.name, ruta: c.ruta.join(' / '), items: imgs.map(i => ({ id: i.id, name: i.name })) };
+    pintar(id);
+    await guardar(id);
+  }
+  async function buscar(id, consultaManual) {
+    const g = ing(id); if (!g || !box(id)) return;
+    estados[id] = { msg: 'Buscando en Drive...', cands: null, manual: consultaManual || '' };
+    pintar(id);
     try {
-      const cands = await buscarCandidatas(depForm, consultaManual);
-      if (!cands.length) { estado = { msg: 'No encontré una carpeta parecida. Probá con otro nombre.', cands: [], manual: consultaManual || '' }; pintar(); return; }
-      if (elegirAuto(cands)) { await usar(cands[0]); return; }
-      estado = { msg: '', cands, manual: consultaManual || '' };
-      pintar();
+      const cands = await buscarCandidatas({ cat: g.categoria, marca: g.marca, genero: g.genero }, consultaManual || g.nombre);
+      if (!cands.length) { estados[id] = { msg: 'No encontré una carpeta parecida. Probá con otro nombre.', cands: [], manual: consultaManual || '' }; pintar(id); return; }
+      if (elegirAuto(cands)) { await usar(id, cands[0]); return; }
+      estados[id] = { msg: '', cands, manual: consultaManual || '' };
+      pintar(id);
     } catch (e) {
       console.error(e);
-      estado = { msg: 'No se pudo leer el Drive: ' + e.message, cands: null, manual: '' };
-      pintar();
+      estados[id] = { msg: 'No se pudo leer el Drive: ' + e.message, cands: null, manual: '' };
+      pintar(id);
     }
   }
-  window.depFotosElegir = function (i) { const c = estado.cands && estado.cands[i]; if (c) usar(c).catch(e => { estado.msg = e.message; pintar(); }); };
-  window.depFotosManual = function () { const v = (document.getElementById('depFotosManual') || {}).value || ''; if (v.trim()) buscar(v.trim()); };
-  window.depFotosQuitar = function () { depForm.fotos = null; estado = { msg: '', cands: null, manual: '' }; pintar(); depActualizarLive(); };
+  window.depFotosElegir = function (id, i) { const c = est(id).cands && est(id).cands[i]; if (c) usar(id, c).catch(e => { est(id).msg = e.message; pintar(id); }); };
+  window.depFotosManual = function (id) { const v = (document.getElementById('depFotosManual_' + id) || {}).value || ''; if (v.trim()) buscar(id, v.trim()); };
+  window.depFotosQuitar = function (id) { const g = ing(id); if (!g) return; g.fotos = null; estados[id] = { msg: '', cands: null, manual: '' }; pintar(id); guardar(id); };
 
   window.DepDrive = {
     html, pintar, buscar,

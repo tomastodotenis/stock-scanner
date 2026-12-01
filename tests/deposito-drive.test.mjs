@@ -53,8 +53,8 @@ test('Fotos de Drive: encuentra la carpeta por categoría, marca y género y eli
       });
       const f = { cat: 'Calzado / Zapatillas', marca: 'Merrell', genero: 'Hombre', tipoNom: 'Zapatilla', modelo: 'Moab 3', colorNom: 'Gris Rojo' };
       depDatos = depDatos || {};
-      const c = await DepDrive._test.buscarCandidatas(f);
-      const dudoso = await DepDrive._test.buscarCandidatas(Object.assign({}, f, { modelo: 'Algo Raro', colorNom: 'Verde' }));
+      const c = await DepDrive._test.buscarCandidatas(f, 'Zapatilla Merrell Hombre Moab 3 Gris Rojo');
+      const dudoso = await DepDrive._test.buscarCandidatas(f, 'Zapatilla Merrell Hombre Algo Raro Verde');
       return { top: c[0] && c[0].name, auto: DepDrive._test.elegirAuto(c), ruta: c[0] && c[0].ruta, mujerIncluida: c.some(x => x.name.includes('Mujer')), nDudoso: dudoso.length, autoDudoso: DepDrive._test.elegirAuto(dudoso), llamadas: llamadas.length };
     }, ARBOL);
     assert.equal(r.top, 'Zapatilla Merrel Hombre Moab 3 Gris Rojo');
@@ -67,33 +67,39 @@ test('Fotos de Drive: encuentra la carpeta por categoría, marca y género y eli
   } finally { await cerrar(); }
 });
 
-test('Fotos de Drive: el botón carga el módulo, trae las fotos en orden y quedan en el borrador', async () => {
+test('Fotos de Drive: el ingreso se guarda sin fotos y las fotos se agregan después desde Pendientes', async () => {
   const { page, errores, cerrar } = await abrirApp({});
   try {
     const r = await page.evaluate(async ({ D, A }) => {
       depDatos = D; depPruebaCargada = true; isAdmin = true;
-      depForm = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Merrell', genero: 'Hombre', modelo: 'Moab 3', colorNom: 'Gris Rojo', cod: 'J1', talles: { '9': { qty: 1, barcode: '' } } });
+      depGuardarPrueba = async () => {};
+      const f = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Merrell', codMarca: 'MER', genero: 'Hombre', modelo: 'Moab 3', colorNom: 'Gris Rojo', cod: 'J1', titulo: 'Zapatilla Merrell Moab 3', talles: { '9': { qty: 1, barcode: '' } } });
+      const v = depArmarVariantes(f, 59425).variantes;
+      depPrueba.ingresos = [{ id: 'ing1', nombre: depNombreDe(f), titulo: f.titulo, tipoNom: 'Zapatilla', precio: '', fotos: null, categoria: f.cat, marca: 'Merrell', codMarca: 'MER', genero: 'Hombre', modelo: 'Moab 3', colorNombre: 'Gris Rojo', codFabrica: 'J1', atributos: {}, variantes: v }];
       renderDeposito();
-      const antes = document.getElementById('depFotosBox').textContent;
+      const antes = document.getElementById('depFotosBox_ing1').textContent;
+      const estado0 = depPubEstado(depIngreso('ing1'));
       await depDriveCargar();
       DepDrive._test.setHijos(async (id, modo) => {
         if (modo === 'imagenes') return A.p1.img.map((n, i) => ({ id: 'f' + i, name: n, thumbnailLink: '' }));
         const l = A[id === '19la5aOcSJB0w_9fGLDOIR5m9e-9FXhVT' ? 'ROOT' : id] || [];
         return Array.isArray(l) ? l.map(([i, n]) => ({ id: i, name: n })) : [];
       });
-      const f = window.prompt; window.prompt = () => null;
-      await DepDrive.buscar();
-      window.prompt = f;
-      const fo = depForm.fotos;
-      const prev = depArmarVariantes(depForm, 59425);
-      const b = depBorradorMeli(depForm, prev.variantes);
-      return { antes, carpeta: fo && fo.carpeta, orden: fo && fo.items.map(x => x.name), pics: b.pictures.length, probs: depProblemasMeli(b).filter(x => /foto/i.test(x)), caja: document.getElementById('depFotosBox').textContent };
+      await DepDrive.buscar('ing1');
+      const g = depIngreso('ing1');
+      const estado1 = depPubEstado(g);
+      depPubPrecio('ing1', '125000');
+      const estado2 = depPubEstado(g);
+      const b = depPubBorrador(g);
+      return { antes, estado0, estado1, estado2, carpeta: g.fotos && g.fotos.carpeta, orden: g.fotos && g.fotos.items.map(x => x.name), pics: b.pictures.length, titulo: b.title, caja: document.getElementById('depFotosBox_ing1').textContent };
     }, { D: datos, A: ARBOL });
     assert.match(r.antes, /Buscar fotos en Drive/);
+    assert.equal(r.estado0, 'Sin fotos');
+    assert.equal(r.estado1, 'Falta el precio');
+    assert.equal(r.estado2, 'Listo para publicar');
     assert.equal(r.carpeta, 'Zapatilla Merrel Hombre Moab 3 Gris Rojo');
     assert.deepEqual(r.orden, ['1.jpg', '2.jpg', '10.jpg'], 'orden natural, no alfabético');
     assert.equal(r.pics, 3);
-    assert.ok(r.probs.length === 1 && /3 desde Drive/.test(r.probs[0]));
     assert.match(r.caja, /3 foto\(s\)/);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
