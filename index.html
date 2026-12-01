@@ -1528,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120146';
+const APP_BUILD = '2026120148';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2363,18 +2363,33 @@ function depRepartoDe(x,qty){
   if(ids.length>1)r[ids[1]]=qty-a;
   return r;
 }
+// Orden de talles: números (7, 7M = 7.5, 8, 8M…), rangos (35/38), letras (XS…XXL), con prefijo (C10, J1, M7) y el resto.
+function depTalleClave(t){
+  const x=String(t).trim().toUpperCase().replace(/\s+/g,' ');
+  let m;
+  if((m=x.match(/^(\d+(?:[.,]\d+)?)(M?)$/)))return [0,parseFloat(m[1].replace(',','.'))+(m[2]?0.5:0),0,x];
+  if((m=x.match(/^(\d+(?:[.,]\d+)?)\s*[\/-]\s*(\d+(?:[.,]\d+)?)$/)))return [1,parseFloat(m[1].replace(',','.')),parseFloat(m[2].replace(',','.')),x];
+  const L=['XXS','2XS','XS','XS-S','S','S-M','M','M-L','MD','L','LG','L-XL','XL','XL-2XL','XXL','2XL','2XM','2L','3XL','4XL','5XL'];
+  const i=L.indexOf(x);if(i>=0)return [2,i,0,x];
+  if((m=x.match(/^([A-Z]+)\s*(\d+(?:[.,]\d+)?)$/)))return [3,parseFloat(m[2].replace(',','.')),0,m[1]];
+  return [4,0,0,x];
+}
+function depTalleCmp(a,b){
+  const A=depTalleClave(a),B=depTalleClave(b);
+  for(let i=0;i<3;i++)if(A[i]!==B[i])return A[i]-B[i];
+  return String(A[3]).localeCompare(String(B[3]),'es');
+}
 function depArmarVariantes(f,proxBarcode){
   let prox=proxBarcode;
   const talles=Object.keys(f.talles);
-  const orden=(depDatos&&depDatos.talle)||[];
-  talles.sort((a,b)=>{const ia=orden.indexOf(a),ib=orden.indexOf(b);return (ia<0?9999:ia)-(ib<0?9999:ib)||a.localeCompare(b);});
+  talles.sort(depTalleCmp);
   const out=talles.map(t=>{
     const x=f.talles[t]||{};
     const manual=String(x.barcode||'').trim();
     let bc=manual,interno=false;
     if(!bc){prox++;bc=depBarcodeInterno(prox);interno=true;}
     const qty=Math.max(0,parseInt(x.qty,10)||0);
-    return {talle:t,qty,reparto:depRepartoDe(x,qty),cod:String(x.cod||'').trim(),sku:f.codTalle?depSkuDe(f.codMarca,x.cod,''):depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
+    return {talle:t,qty,reparto:depRepartoDe(x,qty),sku:f.codTalle?depSkuDe(f.codMarca,manual,''):depSkuDe(f.codMarca,f.cod,t),barcode:bc,interno};
   });
   return {variantes:out,proxBarcode:prox};
 }
@@ -2383,7 +2398,7 @@ function depProblemas(f,vars){
   if(!f.cat)p.push('Falta la categoría');
   if(!f.marca)p.push('Falta la marca');
   if(!f.codMarca)p.push('Falta el código de marca (3 letras)');
-  if(f.codTalle){if(vars.some(v=>!v.cod))p.push('Falta el código de fábrica de algún talle');}
+  if(f.codTalle){if(vars.some(v=>v.interno))p.push('Falta el código de barras de algún talle (en esta marca es también el código de fábrica)');}
   else if(!f.cod)p.push('Falta el código de fábrica');
   if(!String(f.modelo||'').trim())p.push('Falta el modelo');
   if(!vars.length)p.push('Elegí al menos un talle');
@@ -2438,8 +2453,7 @@ function depHtmlFilas(prev){
       <span style="font-size:.76rem;word-break:break-all;color:${d.sku?'var(--danger)':'var(--text)'};">${escHtml(v.sku)}${d.sku?' ⚠️ ya existe':''}</span>
       
       <div style="display:flex;align-items:center;gap:4px;justify-content:flex-end;"><button class="qbtn" onclick="depQty('${tq}',-1)">−</button><b style="min-width:24px;text-align:center;">${v.qty}</b><button class="qbtn" onclick="depQty('${tq}',1)">+</button></div>
-      ${depForm.codTalle?`<input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="Código de fábrica de este talle" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].cod)||'')}" onchange="depTalleCampo('${tq}','cod',this.value)" />`:''}
-      <input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="${escHtml(v.interno?'Código de barras (vacío = interno '+v.barcode+')':'Código de barras')}" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].barcode)||'')}" onchange="depTalleCampo('${tq}','barcode',this.value)" />
+      <input class="inp" style="grid-column:1/-1;padding:6px 8px;font-size:.78rem;" placeholder="${escHtml(depForm.codTalle?'Código de barras = código de fábrica del talle':v.interno?'Código de barras (vacío = interno '+v.barcode+')':'Código de barras')}" value="${escHtml((depForm.talles[v.talle]&&depForm.talles[v.talle].barcode)||'')}" onchange="depTalleCampo('${tq}','barcode',this.value)" />
     </div>`;}).join('')||'<div style="color:var(--muted);font-size:.8rem;">Todavía no elegiste talles.</div>';
 }
 function depHtmlReparto(prev){
@@ -2486,7 +2500,7 @@ function renderDeposito(){
   const sel=(k,lista,vacio)=>`<select class="inp" onchange="depSet('${k}',this.value)">${depOpts(lista,f[k],vacio)}</select>`;
   const txt=(k,ph,extra)=>`<input class="inp" ${extra||''} value="${escHtml(f[k])}" oninput="${k==='colorNom'?`depSetMayus(this,'${k}')`:`depSet('${k}',this.value,true)`}" placeholder="${ph}" />`;
   const marcas=Object.keys(D.marcas);
-  const chips=D.talle.map(t=>{const on=!!f.talles[t], tq=depTq(t);return `<span onclick="depTalle('${tq}')" style="cursor:pointer;padding:5px 10px;border-radius:999px;font-size:.78rem;border:1px solid ${on?'var(--accent-line)':'var(--border)'};background:${on?'var(--accent)':'var(--surface2)'};color:${on?'var(--on-accent)':'var(--text)'};font-weight:${on?700:500};">${escHtml(t)}</span>`;}).join('');
+  const chips=D.talle.slice().sort(depTalleCmp).map(t=>{const on=!!f.talles[t], tq=depTq(t);return `<span onclick="depTalle('${tq}')" style="cursor:pointer;padding:5px 10px;border-radius:999px;font-size:.78rem;border:1px solid ${on?'var(--accent-line)':'var(--border)'};background:${on?'var(--accent)':'var(--surface2)'};color:${on?'var(--on-accent)':'var(--text)'};font-weight:${on?700:500};">${escHtml(t)}</span>`;}).join('');
   const ult=(depPrueba.ingresos||[]).slice().reverse().slice(0,15).map(i=>`<div style="padding:8px 0;border-top:1px solid var(--border);font-size:.8rem;">
       <b>${escHtml(i.nombre)}</b><div style="color:var(--muted);">${i.variantes.length} talle(s) · ${i.variantes.reduce((a,v)=>a+v.qty,0)} u. · ${(i.depositos||[]).map(d=>escHtml(d.depNombre)+': '+d.unidades).join(' · ')} · 👤 ${escHtml(i.usuario||'')} · ${escHtml((i.fecha||'').slice(0,16).replace('T',' '))}</div></div>`).join('');
   cont.innerHTML=`
@@ -2504,8 +2518,8 @@ function renderDeposito(){
         ${F('Género',sel('genero',D.genero,'— Elegí —'))}
         ${F('Modelo',txt('modelo','Bondi 9'))}
         ${F('Color (va en el nombre)',txt('colorNom','Negra Blanca'))}
-        ${F('Código de fábrica',f.codTalle?'<div style="font-size:.78rem;color:var(--muted);padding:8px 0;">Se carga en cada talle (paso 2)</div>':txt('cod','1162011BWHT'))}
-        <label style="flex-basis:100%;font-size:.82rem;display:flex;gap:7px;align-items:center;"><input type="checkbox" ${f.codTalle?'checked':''} onchange="depCodTalle(this.checked)" /> Esta marca tiene un código de fábrica distinto por talle</label>
+        ${F('Código de fábrica',f.codTalle?'<div style="font-size:.78rem;color:var(--muted);padding:8px 0;">Es el código de barras de cada talle (paso 2)</div>':txt('cod','1162011BWHT'))}
+        <label style="flex-basis:100%;font-size:.82rem;display:flex;gap:7px;align-items:center;"><input type="checkbox" ${f.codTalle?'checked':''} onchange="depCodTalle(this.checked)" /> Esta marca usa un código distinto por talle (el código de barras es el código de fábrica)</label>
       </div>
       <div style="font-size:.8rem;color:var(--muted);">Nombre: <b id="depNombre" style="color:var(--text);">${escHtml(depNombreDe(f))||'—'}</b></div>
       <details${depCaracAbierta?' open':''} ontoggle="depCaracToggle(this.open)"><summary class="slabel" style="cursor:pointer;">Características (opcionales)</summary>

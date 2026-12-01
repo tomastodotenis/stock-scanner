@@ -253,16 +253,29 @@ test('Depósito: marca con código de fábrica distinto por talle', async () => 
   try {
     const r = await page.evaluate((D) => {
       depDatos = D; catalog = {};
-      const f = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Nike', codMarca: 'NIK', genero: 'Hombre', modelo: 'Pegasus', colorNom: 'Negra', codTalle: true, talles: { '9': { qty: 1, barcode: '', cod: 'DV3853-001-9' }, '10': { qty: 1, barcode: '' } } });
+      const f = Object.assign(depFormNuevo(), { cat: 'Calzado / Zapatillas', tipoNom: 'Zapatilla', marca: 'Nike', codMarca: 'NIK', genero: 'Hombre', modelo: 'Pegasus', colorNom: 'Negra', codTalle: true, talles: { '9': { qty: 1, barcode: '195244000019' }, '10': { qty: 1, barcode: '' } } });
       const a = depArmarVariantes(f, 100);
       const sinCod = depProblemas(f, a.variantes);
-      f.talles['10'].cod = 'DV3853-001-10';
+      f.talles['10'].barcode = '195244000026';
       const b = depArmarVariantes(f, 100);
       return { skus: b.variantes.map(v => v.sku), sinCod, ok: depProblemas(f, b.variantes) };
     }, datos);
-    assert.deepEqual(r.skus, ['NIKDV3853001' + '9', 'NIKDV385300110']);
-    assert.ok(r.sinCod.some(p => /código de fábrica de algún talle/.test(p)));
-    assert.ok(!r.ok.some(p => /código de fábrica/.test(p)));
+    assert.deepEqual(r.skus, ['NIK195244000019', 'NIK195244000026']);
+    assert.ok(r.sinCod.some(p => /código de barras de algún talle/.test(p)));
+    assert.ok(!r.ok.some(p => /código de barras de algún talle/.test(p)));
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
+
+test('Depósito: los talles se ordenan 7, 7M, 8, 8M… y las letras de XS a XXL', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => ({
+      num: ['9M', '8', '7M', '10', '7', '9', '8M', '10M'].sort(depTalleCmp),
+      mix: ['XL', 'S', '35/38', 'C10', '38', 'M', 'XXL', '37.5', 'XS', 'C8', 'Unico'].sort(depTalleCmp)
+    }));
+    assert.deepEqual(r.num, ['7', '7M', '8', '8M', '9', '9M', '10', '10M']);
+    assert.deepEqual(r.mix, ['37.5', '38', '35/38', 'XS', 'S', 'M', 'XL', 'XXL', 'C8', 'C10', 'Unico']);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
