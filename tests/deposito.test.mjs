@@ -224,3 +224,26 @@ test('Modo Único: manda al sector de únicos solo los de 1 unidad y no toca el 
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Depósito: color y título arrancan cada palabra con mayúscula', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate((D) => {
+      depDatos = D; depPruebaCargada = true; isAdmin = true;
+      depForm = depFormNuevo(); renderDeposito();
+      const out = {};
+      const color = document.querySelector('input[placeholder="Negra Blanca"]');
+      color.value = 'negro con blanco'; color.dispatchEvent(new Event('input', { bubbles: true }));
+      out.color = color.value; out.form = depForm.colorNom;
+      const tit = [...document.querySelectorAll('input')].find(i => i.getAttribute('oninput') && i.getAttribute('oninput').includes("'titulo'"));
+      tit.value = 'zapatilla hoka  bondi 9'; tit.dispatchEvent(new Event('input', { bubbles: true }));
+      out.titulo = tit.value; out.formTit = depForm.titulo;
+      out.mix = depMayus('ñandú azul-rojo ÁGIL');
+      return out;
+    }, datos);
+    assert.equal(r.color, 'Negro Con Blanco'); assert.equal(r.form, 'Negro Con Blanco');
+    assert.equal(r.titulo, 'Zapatilla Hoka  Bondi 9'); assert.equal(r.formTit, 'Zapatilla Hoka  Bondi 9');
+    assert.equal(r.mix, 'Ñandú Azul-rojo ÁGIL');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

@@ -1528,7 +1528,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026113041';
+const APP_BUILD = '2026120142';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2422,7 +2422,7 @@ function renderDeposito(){
   if(!depPruebaCargada)depCargarPrueba();
   const f=depForm, D=depDatos, F=(l,inner)=>`<div style="flex:1;min-width:150px;"><div class="slabel" style="margin-bottom:4px;">${l}</div>${inner}</div>`;
   const sel=(k,lista,vacio)=>`<select class="inp" onchange="depSet('${k}',this.value)">${depOpts(lista,f[k],vacio)}</select>`;
-  const txt=(k,ph,extra)=>`<input class="inp" ${extra||''} value="${escHtml(f[k])}" oninput="depSet('${k}',this.value,true)" placeholder="${ph}" />`;
+  const txt=(k,ph,extra)=>`<input class="inp" ${extra||''} value="${escHtml(f[k])}" oninput="${k==='colorNom'?`depSetMayus(this,'${k}')`:`depSet('${k}',this.value,true)`}" placeholder="${ph}" />`;
   const marcas=Object.keys(D.marcas);
   const chips=D.talle.map(t=>{const on=!!f.talles[t], tq=depTq(t);return `<span onclick="depTalle('${tq}')" style="cursor:pointer;padding:5px 10px;border-radius:999px;font-size:.78rem;border:1px solid ${on?'var(--accent-line)':'var(--border)'};background:${on?'var(--accent)':'var(--surface2)'};color:${on?'var(--on-accent)':'var(--text)'};font-weight:${on?700:500};">${escHtml(t)}</span>`;}).join('');
   const ult=(depPrueba.ingresos||[]).slice().reverse().slice(0,15).map(i=>`<div style="padding:8px 0;border-top:1px solid var(--border);font-size:.8rem;">
@@ -2474,7 +2474,7 @@ function renderDeposito(){
       <div style="font-weight:700;">4 · Publicación en MercadoLibre <span style="font-weight:400;color:var(--muted);font-size:.8rem;">(borrador, no se publica nada)</span></div>
       <div style="display:flex;gap:9px;flex-wrap:wrap;">
         ${F('Precio de venta ($)',`<input class="inp" inputmode="decimal" value="${escHtml(f.precio)}" oninput="depSet('precio',this.value,true)" placeholder="150000" />`)}
-        ${F('Título (máx. 60)',`<input class="inp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSet('titulo',this.value,true)" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
+        ${F('Título (máx. 60)',`<input class="inp" maxlength="60" value="${escHtml(f.titulo)}" oninput="depSetMayus(this,'titulo')" placeholder="${escHtml(depTituloAuto(f))||'Se arma solo'}" />`)}
       </div>
       <div id="depMeli" style="display:flex;flex-direction:column;gap:5px;"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -2491,6 +2491,13 @@ function renderDeposito(){
     </div>`;
   depActualizarLive();
 }
+// Cada palabra empieza con mayúscula (al arrancar y después de cada espacio); el resto queda como se escribió.
+function depMayus(v){return String(v||'').replace(/(^|\s)(\S)/g,(m,e,l)=>e+l.toLocaleUpperCase('es'));}
+window.depSetMayus=function(el,k){
+  const nv=depMayus(el.value);
+  if(nv!==el.value){const pos=el.selectionStart;el.value=nv;try{el.setSelectionRange(pos,pos);}catch(e){}}
+  depSet(k,nv,true);
+};
 window.depSet=function(k,v,live){
   depForm[k]=v;
   if(k==='cat'&&!depForm.tipoNom)depForm.tipoNom=depTipoDeCat(v);
