@@ -7,6 +7,7 @@
   const ICE_BASE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
   const SONANDO_MS = 45000;      // el que llama espera hasta 45 s
   const VIGENCIA_MS = 60000;     // llamadas más viejas que esto se ignoran
+  let escucha = 'sin iniciar';
   let H = null, uid = null, unsubIn = null, cur = null, ring = null, ui = null;
 
   const ms = t => (t && t.toMillis ? t.toMillis() : (typeof t === 'number' ? t : Date.now()));
@@ -97,8 +98,11 @@
     tTitulo = setInterval(() => { document.title = (k++ % 2) ? tituloOrig : texto; }, 900);
   }
 
+  function cerrarAviso() {
+    try { navigator.serviceWorker.getRegistration().then(r => r && r.getNotifications({ tag: 'llamada' }).then(l => l.forEach(n => n.close()))); } catch (e) {}
+  }
   function limpiar() {
-    titilar(false); try { cur && cur.wl && cur.wl.release(); } catch (e) {}
+    cerrarAviso(); titilar(false); try { cur && cur.wl && cur.wl.release(); } catch (e) {}
     pararSonido();
     if (!cur) { if (ui) { ui.remove(); ui = null; } return; }
     (cur.unsubs || []).forEach(u => { try { u(); } catch (e) {} });
@@ -278,7 +282,7 @@
     sonar('entrante');
     if (document.hidden) titilar(true, '📞 ' + (d.deNombre || H.nombre(d.de)) + ' te llama');
     yo.tTimeout = setTimeout(() => { if (cur === yo && !yo.aceptada) { yo.cerrada = true; limpiar(); } }, SONANDO_MS);
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    if ('Notification' in window && Notification.permission === 'granted') {
       const t = '📞 ' + (d.deNombre || H.nombre(d.de)) + ' te está llamando', o = { tag: 'llamada', renotify: true, silent: false, icon: 'favicon.png', requireInteraction: true, vibrate: [300, 150, 300] };
       try { navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(t, o)); } catch (e) {}
     }
@@ -298,7 +302,12 @@
           cur.cerrada = true; limpiar(); H.toast('📞 Llamada perdida de ' + n, 'ok');
         }
       });
-    }, e => console.error('llamadas', e));
+      escucha = 'activa';
+    }, e => {
+      console.error('llamadas', e);
+      escucha = 'error: ' + (e && (e.code || e.message) || 'desconocido');
+      H.toast('⚠️ Las llamadas no pueden recibirse en este aparato (' + (e && e.code || 'error') + '). Revisá las reglas de Firestore para "llamadas".', 'err');
+    });
   }
   function detener() {
     if (unsubIn) { unsubIn(); unsubIn = null; }
@@ -314,6 +323,7 @@
       cur.stream.getAudioTracks().forEach(t => { t.enabled = !cur.mudo; });
       const b = document.getElementById('llamadaMute'); if (b) b.textContent = cur.mudo ? '🔇 Silenciado' : '🎤 Silenciar';
     },
-    enCurso() { return !!cur; }
+    enCurso() { return !!cur; },
+    estado() { return escucha; }
   };
 })();
