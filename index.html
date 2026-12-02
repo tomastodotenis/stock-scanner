@@ -14,6 +14,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="favicon.png" />
+  <script src="llamadas.js?v=1" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
   <script type="module">
@@ -687,13 +688,19 @@
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:10px;">
       <div class="card" id="msgNotifBox" style="display:none;padding:10px 13px;font-size:.78rem;"></div>
       <div id="msgListaView">
+        <div class="card" style="padding:8px 12px;margin-bottom:9px;display:flex;align-items:center;gap:8px;font-size:.78rem;flex-wrap:wrap;">
+          <span>🔔 Sonido de mensajes</span>
+          <select id="msgTonoSel" class="inp" style="flex:none;width:auto;" onchange="msgElegirTono(this.value)"></select>
+          <button class="btn btn-ghost btn-sm" onclick="msgProbarTono()">▶ Probar</button>
+        </div>
         <div class="stbl" id="msgLista"><div class="empty"><p>Cargando...</p></div></div>
         <div style="font-size:.7rem;color:var(--muted);text-align:center;margin-top:9px;">🔒 Tus chats son privados entre los participantes. El canal "Todos" lo ve todo el equipo.</div>
       </div>
       <div id="msgConvView" style="display:none;flex-direction:column;gap:8px;">
         <div class="card" style="padding:9px 11px;display:flex;align-items:center;gap:10px;">
           <button class="btn btn-ghost btn-sm" onclick="msgVolver()">←</button>
-          <div style="min-width:0;"><div id="msgConvTitulo" style="font-weight:700;font-size:.9rem;"></div><div id="msgConvSub" style="font-size:.7rem;color:var(--muted);"></div></div>
+          <div style="min-width:0;flex:1;"><div id="msgConvTitulo" style="font-weight:700;font-size:.9rem;"></div><div id="msgConvSub" style="font-size:.7rem;color:var(--muted);"></div></div>
+          <button class="btn btn-primary btn-sm" id="msgLlamarBtn" onclick="msgLlamar()" title="Llamada de voz" style="display:none;flex:none;">📞 Llamar</button>
         </div>
         <div id="msgHilo" class="msg-hilo"></div>
         <div style="display:flex;gap:7px;align-items:flex-end;">
@@ -1535,7 +1542,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120149';
+const APP_BUILD = '2026120151';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -5114,6 +5121,35 @@ function playBeep(ok){
   }catch(e){}
 }
 let audioCtx=null;
+// Sonido propio de los mensajes (distinto al beep de escaneo). Se elige en Mensajes y queda guardado en este aparato.
+const MSG_TONOS={
+  campanita:{n:'Campanita',t:[[988,0,.5,'sine'],[1319,.13,.6,'sine']]},
+  gota:{n:'Gota',t:[[1400,0,.18,'sine',520],[900,.2,.25,'sine',420]]},
+  doble:{n:'Doble toque',t:[[740,0,.2,'triangle'],[740,.17,.28,'triangle']]},
+  suave:{n:'Suave',t:[[523,0,.35,'sine'],[659,.1,.35,'sine'],[784,.2,.55,'sine']]}
+};
+function msgTonoActual(){let t='campanita';try{t=localStorage.getItem('ss_msgTono')||t;}catch(e){}return MSG_TONOS[t]?t:'campanita';}
+function playMsgTono(nombre){
+  try{
+    const ctx=ensureAudioCtx();if(!ctx)return;
+    const def=MSG_TONOS[nombre||msgTonoActual()];
+    const tocar=()=>{try{
+      const t0=ctx.currentTime;
+      def.t.forEach(([f,d,dur,tipo,fin])=>{
+        const o=ctx.createOscillator(),g=ctx.createGain();
+        o.type=tipo;o.connect(g);g.connect(ctx.destination);
+        o.frequency.setValueAtTime(f,t0+d);if(fin)o.frequency.exponentialRampToValueAtTime(fin,t0+d+dur);
+        g.gain.setValueAtTime(.0001,t0+d);g.gain.exponentialRampToValueAtTime(.35,t0+d+.015);g.gain.exponentialRampToValueAtTime(.0001,t0+d+dur);
+        o.start(t0+d);o.stop(t0+d+dur+.02);
+      });
+    }catch(e){}};
+    if(ctx.state==='running'){tocar();return;}
+    const ini=Date.now(),p=ctx.resume&&ctx.resume();
+    if(p&&p.then)p.then(()=>{if(Date.now()-ini<1200&&ctx.state==='running')tocar();}).catch(()=>{});
+  }catch(e){}
+}
+window.msgElegirTono=function(v){try{localStorage.setItem('ss_msgTono',v);}catch(e){}playMsgTono(v);};
+window.msgProbarTono=function(){playMsgTono();};
 function ensureAudioCtx(){
   try{
     const AC=window.AudioContext||window.webkitAudioContext;
@@ -7703,9 +7739,9 @@ function msgAvisar(id,data){
   const titulo=id==='todos'?`💬 ${de} en Todos`:`💬 ${de}`;
   const texto=String(data.ultimoMsg||'');
   showToast(`${titulo}: ${texto.length>45?texto.slice(0,45)+'…':texto}`,'ok');
-  playBeep(true);vibrateDevice(true);
+  playMsgTono();vibrateDevice(true);
   if(document.hidden&&'Notification' in window&&Notification.permission==='granted'){
-    const opts={body:texto.slice(0,140),tag:'chat_'+id,icon:'favicon.png'};
+    const opts={body:texto.slice(0,140),tag:'chat_'+id,icon:'favicon.png',renotify:true,vibrate:[120,60,120],silent:false};
     const directa=()=>{try{new Notification(titulo,opts);}catch(e){}};
     try{
       if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration){
@@ -7719,7 +7755,15 @@ function msgActualizarBadge(){
   const tab=document.querySelector('.tab[data-tab="mensajes"]');
   if(tab)tab.textContent=n?`💬 Mensajes (${n})`:'💬 Mensajes';
   try{if(navigator.setAppBadge){(n?navigator.setAppBadge(n):navigator.clearAppBadge()).catch(()=>{});}}catch(e){}
+  document.title=(n?'('+n+') ':'')+document.title.replace(/^\(\d+\)\s*/,'');
+  // El service worker usa este número como base para seguir contando cuando llegan avisos con la app cerrada.
+  try{if(window.caches)caches.open('ss-badge').then(c=>c.put('/n',new window.Response(String(n)))).catch(()=>{});}catch(e){}
 }
+(function(){
+  const sel=document.getElementById('msgTonoSel');if(!sel)return;
+  sel.innerHTML=Object.entries(MSG_TONOS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
+  sel.value=msgTonoActual();
+})();
 
 
 // ══════════════════════════════════════════════════════════════════
@@ -8201,11 +8245,31 @@ function startMensajeria(){
     msgActualizarBadge();msgRender();
   },err=>{console.error('todos',err);logError('mensajes-todos',err&&err.message);});
   msgRegistrarPush();
+  msgIniciarLlamadas();
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 }
+// Llamadas de voz (llamadas.js). Avisa en el chat (así llega el push aunque la app esté cerrada).
+async function msgAvisoChat(otroUid,texto){
+  try{
+    const yo=msgMiUid(),chatId=msgDmId(otroUid),nombre=getDisplayName();
+    const{db,doc,setDoc,addDoc,collection,serverTimestamp}=fb();
+    await Promise.all([addDoc(collection(db,'chats',chatId,'mensajes'),{de:yo,deNombre:nombre,texto,at:serverTimestamp()}),
+      setDoc(doc(db,'chats',chatId),{tipo:'dm',miembros:chatId.split('_'),ultimoMsg:texto,ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}},{merge:true})]);
+    msgNotificarPush(chatId);
+  }catch(e){console.error('aviso llamada',e);}
+}
+function msgIniciarLlamadas(){
+  if(!window.Llamadas||!currentUser)return;
+  window.Llamadas.iniciar({fb,uid:msgMiUid,nombre:msgNombre,toast:showToast,ctx:ensureAudioCtx,aviso:msgAvisoChat});
+}
+window.msgLlamar=function(){
+  if(!window.Llamadas||!chatOtroUid){showToast('Las llamadas no están disponibles','err');return;}
+  window.Llamadas.llamar(chatOtroUid);
+};
 function stopMensajeria(){
   [unsubPerfiles,unsubChats,unsubTodos,unsubMensajesChat].forEach(f=>{try{if(f)f();}catch(e){}});
   unsubPerfiles=unsubChats=unsubTodos=unsubMensajesChat=null;
+  if(window.Llamadas)window.Llamadas.detener();
   usuariosDB={};chatsDB={};chatAbierto=null;chatOtroUid=null;mensajesChat=[];msgUltimoVisto={};
   msgActualizarBadge();
 }
@@ -8266,6 +8330,7 @@ function msgRenderLista(){
 function msgRenderConv(){
   const t=document.getElementById('msgConvTitulo'),s=document.getElementById('msgConvSub');
   if(!t||!s)return;
+  const lb=document.getElementById('msgLlamarBtn');if(lb)lb.style.display=chatAbierto==='todos'?'none':'';
   if(chatAbierto==='todos'){t.textContent='📢 Todos';s.textContent='Canal general · lo ve todo el equipo';}
   else{
     t.textContent=msgNombre(chatOtroUid);

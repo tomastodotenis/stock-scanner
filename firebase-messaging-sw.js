@@ -30,5 +30,21 @@ self.addEventListener('notificationclick', event => {
   })());
 });
 
+// Globito con la cantidad de mensajes nuevos en el ícono (como WhatsApp) aunque la app esté cerrada.
+// La app guarda en el caché "ss-badge" cuántos chats sin leer hay; cada aviso que llega suma uno.
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    try {
+      const ventanas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (ventanas.some(c => c.visibilityState === 'visible')) return; // la app abierta ya actualiza el número
+      const c = await caches.open('ss-badge');
+      const r = await c.match('/n');
+      const n = (r ? parseInt(await r.text(), 10) || 0 : 0) + 1;
+      await c.put('/n', new Response(String(n)));
+      if (self.navigator && self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
+    } catch (e) {}
+  })());
+});
+
 // Los avisos llegan con "notification" armado desde el Worker, así que Firebase los muestra solo.
 firebase.messaging();
