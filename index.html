@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="favicon.png" />
-  <script src="llamadas.js?v=1" defer></script>
+  <script src="llamadas.js?v=2" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
   <script type="module">
@@ -692,6 +692,8 @@
           <span>🔔 Sonido de mensajes</span>
           <select id="msgTonoSel" class="inp" style="flex:none;width:auto;" onchange="msgElegirTono(this.value)"></select>
           <button class="btn btn-ghost btn-sm" onclick="msgProbarTono()">▶ Probar</button>
+          <button class="btn btn-ghost btn-sm" onclick="msgDiagnostico()">🩺 Revisar avisos</button>
+          <div id="msgDiagBox" style="display:none;flex-basis:100%;font-size:.76rem;line-height:1.5;"></div>
         </div>
         <div class="stbl" id="msgLista"><div class="empty"><p>Cargando...</p></div></div>
         <div style="font-size:.7rem;color:var(--muted);text-align:center;margin-top:9px;">🔒 Tus chats son privados entre los participantes. El canal "Todos" lo ve todo el equipo.</div>
@@ -1542,7 +1544,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120151';
+const APP_BUILD = '2026120152';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -8258,6 +8260,40 @@ async function msgAvisoChat(otroUid,texto){
     msgNotificarPush(chatId);
   }catch(e){console.error('aviso llamada',e);}
 }
+// Revisa qué le falta a este aparato para recibir avisos con la app cerrada y deja probarlos.
+window.msgDiagnostico=async function(){
+  const box=document.getElementById('msgDiagBox');if(!box)return;
+  box.style.display='block';box.textContent='Revisando...';
+  const ok=b=>b?'✔':'✖', L=[];
+  const perm=('Notification' in window)?Notification.permission:'no disponible';
+  L.push([perm==='granted','Permiso de avisos: '+({granted:'activado',denied:'BLOQUEADO (activalo en los ajustes del celular/navegador)',default:'sin decidir'}[perm]||perm)]);
+  const inst=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+  L.push([inst,'App instalada en el inicio: '+(inst?'sí':'no (abierta en el navegador; el globito del ícono solo anda instalada)')]);
+  let reg=null;try{reg=await navigator.serviceWorker.getRegistration();}catch(e){}
+  L.push([!!(reg&&reg.active),'Servicio de avisos: '+(reg&&reg.active?'activo':'no registrado')]);
+  const tok=localStorage.getItem('ss_pushToken');let enPerfil=false;
+  try{if(tok&&currentUser){const{db,doc,getDoc}=fb();const d=await getDoc(doc(db,'perfiles',currentUser.uid));enPerfil=((d.data()||{}).pushTokens||[]).includes(tok);}}catch(e){}
+  L.push([enPerfil,'Este aparato registrado para recibir avisos: '+(enPerfil?'sí':'no')]);
+  L.push([!!navigator.setAppBadge,'Globito con número en el ícono: '+(navigator.setAppBadge?'lo permite este aparato':'no lo permite este aparato/navegador')]);
+  box.innerHTML=L.map(([b,t])=>`<div>${ok(b)} ${escHtml(t)}</div>`).join('')+
+    '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:6px;"><button class="btn btn-primary btn-sm" onclick="msgReactivarAvisos()">🔔 Reactivar avisos</button><button class="btn btn-ghost btn-sm" onclick="msgProbarAviso()">📣 Probar aviso con sonido</button></div>'+
+    '<div style="color:var(--muted);margin-top:5px;">Si todo está en ✔ y igual no suena con la pantalla bloqueada, mirá en los ajustes del celular que las notificaciones de esta app tengan sonido activado y que no esté en ahorro de batería.</div>';
+};
+window.msgReactivarAvisos=async function(){
+  try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();}catch(e){}
+  localStorage.removeItem('ss_pushToken');
+  const ok=await msgRegistrarPush();
+  showToast(ok?'🔔 Avisos reactivados en este aparato':'No se pudo (revisá el permiso de avisos)',ok?'ok':'err');
+  msgDiagnostico();
+};
+window.msgProbarAviso=async function(){
+  try{
+    const reg=await navigator.serviceWorker.getRegistration();
+    if(!reg||Notification.permission!=='granted'){showToast('Primero activá el permiso de avisos','err');return;}
+    await reg.showNotification('🔔 Prueba de aviso',{body:'Si lo ves y suena, este aparato está bien configurado.',tag:'prueba',icon:'favicon.png',vibrate:[200,100,200],renotify:true,silent:false});
+    try{if(navigator.setAppBadge){navigator.setAppBadge(1);setTimeout(msgActualizarBadge,8000);}}catch(e){}
+  }catch(e){showToast('No se pudo mostrar el aviso de prueba','err');}
+};
 function msgIniciarLlamadas(){
   if(!window.Llamadas||!currentUser)return;
   window.Llamadas.iniciar({fb,uid:msgMiUid,nombre:msgNombre,toast:showToast,ctx:ensureAudioCtx,aviso:msgAvisoChat});

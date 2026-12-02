@@ -29,7 +29,13 @@
     pararSonido();
     const tocar = () => {
       try {
-        const c = H.ctx(); if (!c || c.state !== 'running') return;
+        const c = H.ctx(); if (!c) return;
+        if (c.state !== 'running') { if (c.resume) c.resume().then(() => { if (ring && c.state === 'running') tocar1(c); }).catch(() => {}); return; }
+        tocar1(c);
+      } catch (e) { /* silencioso */ }
+    };
+    const tocar1 = c => {
+      try {
         const notas = tipo === 'entrante' ? [[880, 0, .2], [660, .22, .2], [880, .55, .2], [660, .77, .2]] : [[425, 0, .9]];
         const g0 = tipo === 'entrante' ? .3 : .12, t0 = c.currentTime;
         notas.forEach(([f, d, dur]) => {
@@ -41,8 +47,8 @@
         if (tipo === 'entrante') navigator.vibrate && navigator.vibrate([300, 150, 300]);
       } catch (e) { /* silencioso */ }
     };
-    tocar();
     ring = setInterval(tocar, tipo === 'entrante' ? 2200 : 3200);
+    tocar();
   }
 
   // ── Pantalla de llamada ──
@@ -66,7 +72,32 @@
     btn('llamadaMute', cur && cur.mudo ? '🔇 Silenciado' : '🎤 Silenciar', '#374151', 'Llamadas.silenciar()') +
     btn('llamadaColgar', '✖ Colgar', '#b91c1c', 'Llamadas.colgar()');
 
+  // Si el navegador no deja reproducir solo la voz del otro, se ofrece un botón para activarla con un toque.
+  function ofrecerAudio() {
+    if (!ui || !cur || document.getElementById('llamadaAudio')) return;
+    const b = document.createElement('button');
+    b.id = 'llamadaAudio'; b.textContent = '🔈 Tocá para activar el audio';
+    b.style.cssText = 'border:2px solid #fff;border-radius:999px;padding:12px 18px;font-weight:700;color:#fff;background:#2563eb;cursor:pointer;';
+    b.onclick = () => { try { cur.audio.play(); cur.audioBloqueado = false; b.remove(); } catch (e) {} };
+    ui.appendChild(b);
+  }
+  // Mantiene la pantalla prendida durante la llamada y hace titilar el título de la pestaña si suena con la app en segundo plano.
+  async function despierto(on) {
+    try {
+      if (on && navigator.wakeLock && !cur.wl) cur.wl = await navigator.wakeLock.request('screen');
+      else if (!on && cur && cur.wl) { cur.wl.release(); cur.wl = null; }
+    } catch (e) {}
+  }
+  let tTitulo = null, tituloOrig = '';
+  function titilar(on, texto) {
+    if (tTitulo) { clearInterval(tTitulo); tTitulo = null; document.title = tituloOrig || document.title; }
+    if (!on) return;
+    tituloOrig = document.title; let k = 0;
+    tTitulo = setInterval(() => { document.title = (k++ % 2) ? tituloOrig : texto; }, 900);
+  }
+
   function limpiar() {
+    titilar(false); try { cur && cur.wl && cur.wl.release(); } catch (e) {}
     pararSonido();
     if (!cur) { if (ui) { ui.remove(); ui = null; } return; }
     (cur.unsubs || []).forEach(u => { try { u(); } catch (e) {} });
@@ -106,7 +137,11 @@
     cur.audio = document.createElement('audio');
     cur.audio.autoplay = true; cur.audio.setAttribute('playsinline', ''); cur.audio.style.display = 'none';
     document.body.appendChild(cur.audio);
-    pc.ontrack = e => { cur.audio.srcObject = e.streams[0]; const p = cur.audio.play(); if (p && p.catch) p.catch(() => {}); };
+    pc.ontrack = e => {
+      cur.audio.srcObject = e.streams[0];
+      const p = cur.audio.play();
+      if (p && p.catch) p.catch(() => { cur.audioBloqueado = true; ofrecerAudio(); });
+    };
     pc.onconnectionstatechange = () => {
       if (!cur || cur.pc !== pc) return;
       const s = pc.connectionState;
@@ -151,6 +186,7 @@
     cur = { id: ref.id, rol: 'llamante', otro: otroUid, unsubs: [] };
     const yo = cur;
     pintar(H.nombre(otroUid), 'Llamando…', btn('llamadaColgar', '✖ Cancelar', '#b91c1c', 'Llamadas.colgar()'));
+    despierto(true);
     try {
       yo.stream = await microfono();
       if (cur !== yo) { yo.stream.getTracks().forEach(t => t.stop()); return; }
@@ -186,7 +222,7 @@
   // ── Recibir ──
   async function aceptar() {
     const c = cur; if (!c || c.rol !== 'receptor' || c.aceptada) return;
-    c.aceptada = true; H.ctx(); pararSonido();
+    c.aceptada = true; H.ctx(); pararSonido(); titilar(false); despierto(true);
     pintar(H.nombre(c.otro), 'Conectando…', btn('llamadaColgar', '✖ Colgar', '#b91c1c', 'Llamadas.colgar()'));
     try {
       const { db, doc, collection, setDoc, addDoc } = H.fb();
@@ -224,9 +260,10 @@
     pintar(d.deNombre || H.nombre(d.de), 'Llamada de voz entrante…',
       btn('llamadaRechazar', '✖ Rechazar', '#374151', 'Llamadas.rechazar()') + btn('llamadaAceptar', '📞 Aceptar', '#2563eb', 'Llamadas.aceptar()'));
     sonar('entrante');
+    if (document.hidden) titilar(true, '📞 ' + (d.deNombre || H.nombre(d.de)) + ' te llama');
     yo.tTimeout = setTimeout(() => { if (cur === yo && !yo.aceptada) { yo.cerrada = true; limpiar(); } }, SONANDO_MS);
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      const t = '📞 ' + (d.deNombre || H.nombre(d.de)) + ' te está llamando', o = { tag: 'llamada', renotify: true, icon: 'favicon.png', requireInteraction: true, vibrate: [300, 150, 300] };
+      const t = '📞 ' + (d.deNombre || H.nombre(d.de)) + ' te está llamando', o = { tag: 'llamada', renotify: true, silent: false, icon: 'favicon.png', requireInteraction: true, vibrate: [300, 150, 300] };
       try { navigator.serviceWorker.getRegistration().then(r => r && r.showNotification(t, o)); } catch (e) {}
     }
   }
