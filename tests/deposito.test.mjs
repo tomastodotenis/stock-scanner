@@ -279,3 +279,25 @@ test('Depósito: los talles se ordenan 7, 7M, 8, 8M… y las letras de XS a XXL'
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Planilla: orden por sector y la impresión puede ignorar el filtro de depósito', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => {
+      planillaData = [
+        { sku: 'A', titulo: 'Zeta', unidades: 1, deposito: 'Soler (5)', sector: '3H-PA-M2B-E3', depIds: ['dep_a'] },
+        { sku: 'B', titulo: 'Beta', unidades: 1, deposito: 'Local (1)', sector: '—', depIds: ['dep_b'] },
+        { sku: 'C', titulo: 'Alfa', unidades: 1, deposito: 'Soler (2)', sector: '2H-PA-M1A-E2', depIds: ['dep_a'] },
+        { sku: 'D', titulo: 'Mu', unidades: 1, deposito: 'Soler (2)', sector: '10H-PA-M1A-E2', depIds: ['dep_a'] }
+      ];
+      renderPlanilla();
+      document.getElementById('planillaOrden').value = 'sector';
+      document.getElementById('planillaDepFilter').innerHTML += '<option value="dep_a">Soler</option>';
+      document.getElementById('planillaDepFilter').value = 'dep_a';
+      return { sector: planillaFiltradas().map(x => x.sku), todo: planillaFiltradas(true).map(x => x.sku) };
+    });
+    assert.deepEqual(r.sector, ['C', 'A', 'D']);
+    assert.deepEqual(r.todo, ['C', 'A', 'D', 'B'], 'sin sector va al final y el filtro de depósito se ignora');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

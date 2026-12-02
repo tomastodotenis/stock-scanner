@@ -1221,9 +1221,16 @@
         <select id="planillaDepFilter" class="inp" style="flex:none;width:auto;min-width:150px;" onchange="renderPlanilla()">
           <option value="">Todos los depósitos</option>
         </select>
+        <select id="planillaOrden" class="inp" style="flex:none;width:auto;min-width:130px;" onchange="renderPlanilla()" title="Orden de la lista y de la impresión">
+          <option value="">Orden: como vino</option>
+          <option value="sector">Orden: por sector</option>
+          <option value="dep_sector">Orden: depósito y sector</option>
+          <option value="titulo">Orden: por título</option>
+        </select>
       </div>
       <div style="display:none;gap:8px;" id="planillaActions">
         <button class="btn btn-primary btn-sm" onclick="imprimirPlanilla()" style="flex:1;justify-content:center;">🖨️ Imprimir</button>
+        <label style="display:flex;align-items:center;gap:5px;font-size:.74rem;color:var(--muted);flex:none;"><input type="checkbox" id="planillaImpSoloDep" /> Imprimir solo el depósito elegido</label>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaXLSX()" style="flex:1;justify-content:center;">⬇️ Excel</button>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaCSV()" style="flex:1;justify-content:center;">⬇️ CSV (Google Sheets)</button>
         <button class="btn btn-danger btn-sm" onclick="clearPlanilla()" style="flex:1;justify-content:center;">🗑 Limpiar</button>
@@ -1528,7 +1535,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120148';
+const APP_BUILD = '2026120149';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7118,14 +7125,26 @@ async function actualizarPendientesImprimir(){
 
 // Devuelve las filas de la planilla que coinciden con el buscador y el depósito elegidos
 // (lo mismo que se ve en pantalla) — usado tanto para pintar la tabla como para exportar.
-function planillaFiltradas(){
+function planillaOrdenar(arr){
+  const o=document.getElementById('planillaOrden')?.value||'';
+  if(!o)return arr;
+  const cmp=(a,b)=>String(a||'').localeCompare(String(b||''),'es',{numeric:true,sensitivity:'base'});
+  const sec=r=>r.sector&&r.sector!=='—'?r.sector:'\uffff'; // sin sector, al final
+  const k={
+    sector:(a,b)=>cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
+    dep_sector:(a,b)=>cmp(a.deposito||'\uffff',b.deposito||'\uffff')||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
+    titulo:(a,b)=>cmp(a.titulo,b.titulo)||cmp(a.variante,b.variante)
+  }[o];
+  return k?arr.slice().sort(k):arr;
+}
+function planillaFiltradas(ignorarDep){
   const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');
-  const depSel=document.getElementById('planillaDepFilter')?.value||'';
-  return planillaData.filter(r=>{
+  const depSel=ignorarDep?'':(document.getElementById('planillaDepFilter')?.value||'');
+  return planillaOrdenar(planillaData.filter(r=>{
     if(depSel&&!(r.depIds||[]).includes(depSel))return false;
     if(!q)return true;
     return normPlanilla(r.sku).includes(q)||normPlanilla(r.titulo).includes(q)||normPlanilla(r.variante).includes(q);
-  });
+  }));
 }
 
 // Repuebla el desplegable de depósito sin perder lo elegido (se llama en cada render porque los
@@ -7234,12 +7253,14 @@ function renderPlanilla(){
 }
 
 window.imprimirPlanilla=function(){
-  const data=planillaFiltradas();
+  const soloDep=!!document.getElementById('planillaImpSoloDep')?.checked;
+  const data=planillaFiltradas(!soloDep);
   if(!data.length){showToast('No hay filas para imprimir','err');return;}
   const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const now=new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const dep=document.getElementById('planillaDepFilter');
-  const depTxt=dep&&dep.value?dep.options[dep.selectedIndex].text:'Todos los depósitos';
+  const depTxt=soloDep&&dep&&dep.value?dep.options[dep.selectedIndex].text:'Todos los depósitos';
+  const ord=document.getElementById('planillaOrden');const ordTxt=ord&&ord.value?ord.options[ord.selectedIndex].text.replace('Orden: ',''):'';
   const q=(document.getElementById('planillaSearch')?.value||'').trim();
   const uni=data.reduce((a,r)=>a+(Number(r.unidades)||0),0);
   const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}</td><td>${esc(r.titulo||'—')}${r.variante?`<div class="v">${esc(typeof r.variante==='string'?r.variante:JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
@@ -7252,7 +7273,7 @@ window.imprimirPlanilla=function(){
   tr.ok td{color:#999;text-decoration:line-through;}.footer{margin-top:12px;font-size:11px;color:#888;}
   @media print{body{margin:8px;}thead{display:table-header-group;}tr{page-break-inside:avoid;}}</style></head><body>
   <h1>Planilla de búsqueda — Todo Tenis & Running</h1>
-  <div class="sub">${esc(depTxt)}${q?' · Búsqueda: «'+esc(q)+'»':''} · ${data.length} filas · ${uni} unidades · ${now}</div>
+  <div class="sub">${esc(depTxt)}${ordTxt?' · Orden: '+esc(ordTxt):''}${q?' · Búsqueda: «'+esc(q)+'»':''} · ${data.length} filas · ${uni} unidades · ${now}</div>
   <table><thead><tr><th></th><th>Un.</th><th>SKU</th><th>Producto</th><th>Depósito</th><th>Sector</th></tr></thead><tbody>${filas}</tbody></table>
   <div class="footer">Stock Scanner</div></body></html>`);
   win.document.close();win.focus();setTimeout(()=>win.print(),500);
