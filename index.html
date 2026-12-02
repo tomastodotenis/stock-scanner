@@ -1544,7 +1544,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120153';
+const APP_BUILD = '2026120154';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7118,18 +7118,6 @@ async function actualizarPendientesImprimir(){
       st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
       return;
     }
-    // Fecha/hora de despacho de cada envío (de a tandas de 20, es una consulta por envío en MeLi)
-    try{
-      const shipIds=[...new Set(out.map(r=>r.shipmentId).filter(Boolean))];
-      const info={};
-      for(let i=0;i<shipIds.length;i+=20){
-        st.innerHTML=`⏳ Consultando fechas de despacho... ${Math.min(i+20,shipIds.length)} de ${shipIds.length}`;
-        const rr=await fetch(`${MELI_WORKER_URL}/envios/despacho?ids=${shipIds.slice(i,i+20).join(',')}`);
-        const dd=await rr.json();
-        Object.assign(info,dd.envios||{});
-      }
-      out.forEach(r=>{if(r.shipmentId&&info[r.shipmentId])r.despacho=info[r.shipmentId];});
-    }catch(e){console.error('despacho',e);} // si falla, la planilla igual se arma, solo sin esa línea
     // Conserva lo ya hecho: si una venta que ya estaba en la planilla sigue pendiente en MeLi, mantiene su
     // estado (juntada / salida hecha) y su id. Solo las ventas nuevas entran sin marcar.
     const clavePl=r=>[r.ventaId||'',r.sku,r.unidades,r.shipmentId||''].join('|');
@@ -7155,10 +7143,40 @@ async function actualizarPendientesImprimir(){
     const df=document.getElementById('planillaDepFilter');
     if(df)df.value='';
     renderPlanilla();
+    planillaCargarDespachos(); // las fechas de despacho se completan después, sin hacer esperar la lista
   }catch(err){
     st.style.display='block';st.className='ist err';
     st.innerHTML=`❌ ${err.message}`;
   }
+}
+// Fecha/hora de despacho de cada envío: son muchas consultas a MeLi, así que se piden en segundo plano,
+// varias tandas de 20 a la vez, y la lista se va completando sin bloquear nada.
+let _planDespachoN=0;
+async function planillaCargarDespachos(){
+  const mi=++_planDespachoN;
+  const st=document.getElementById('planillaStatus');
+  const ids=[...new Set(planillaData.map(r=>r.shipmentId).filter(Boolean))];
+  if(!ids.length)return;
+  const tandas=[];for(let i=0;i<ids.length;i+=20)tandas.push(ids.slice(i,i+20));
+  let hechas=0,cambios=false;
+  const nota=()=>{if(_planDespachoN===mi&&st)st.innerHTML=`✅ Lista lista · ⏳ trayendo fechas de despacho ${Math.min(hechas*20,ids.length)} de ${ids.length}`;};
+  nota();
+  const worker=async()=>{
+    while(tandas.length&&_planDespachoN===mi){
+      const t=tandas.shift();
+      try{
+        const rr=await fetch(`${MELI_WORKER_URL}/envios/despacho?ids=${t.join(',')}`);
+        const dd=await rr.json();
+        const info=dd.envios||{};
+        planillaData.forEach(r=>{if(r.shipmentId&&info[r.shipmentId]){r.despacho=info[r.shipmentId];cambios=true;}});
+      }catch(e){console.error('despacho',e);}
+      hechas++;nota();
+    }
+  };
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  if(_planDespachoN!==mi)return;
+  if(st)st.innerHTML='✅ Lista lista · fechas de despacho al día';
+  if(cambios){renderPlanilla();fbSavePlanilla();}
 }
 
 // Devuelve las filas de la planilla que coinciden con el buscador y el depósito elegidos
@@ -7166,7 +7184,8 @@ async function actualizarPendientesImprimir(){
 function planillaOrdenar(arr){
   const o=document.getElementById('planillaOrden')?.value||'';
   if(!o)return arr;
-  const cmp=(a,b)=>String(a||'').localeCompare(String(b||''),'es',{numeric:true,sensitivity:'base'});
+  const col=window._planCol||(window._planCol=new Intl.Collator('es',{numeric:true,sensitivity:'base'}));
+  const cmp=(a,b)=>col.compare(String(a||''),String(b||''));
   const sec=r=>r.sector&&r.sector!=='—'?r.sector:'\uffff'; // sin sector, al final
   const k={
     sector:(a,b)=>cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
