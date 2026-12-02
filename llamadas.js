@@ -36,18 +36,19 @@
     };
     const tocar1 = c => {
       try {
-        const notas = tipo === 'entrante' ? [[880, 0, .2], [660, .22, .2], [880, .55, .2], [660, .77, .2]] : [[425, 0, .9]];
-        const g0 = tipo === 'entrante' ? .3 : .12, t0 = c.currentTime;
+        // Entrante: arpegio suave (do-mi-sol-do) repetido, con dos voces apenas desafinadas para que suene "lleno".
+        // Saliente: tono de espera de línea (425 Hz, 1 s).
+        const notas = tipo === 'entrante' ? [[523, 0, .38], [659, .2, .38], [784, .4, .38], [1047, .6, .7], [523, 1.0, .38], [659, 1.2, .38], [784, 1.4, .38], [1047, 1.6, .7]] : [[425, 0, 1]];
+        const g0 = tipo === 'entrante' ? .42 : .22, t0 = c.currentTime;
         notas.forEach(([f, d, dur]) => {
-          const o = c.createOscillator(), g = c.createGain();
-          o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+          const g = c.createGain(); g.connect(c.destination);
           g.gain.setValueAtTime(.0001, t0 + d); g.gain.exponentialRampToValueAtTime(g0, t0 + d + .02); g.gain.exponentialRampToValueAtTime(.0001, t0 + d + dur);
-          o.start(t0 + d); o.stop(t0 + d + dur + .02);
+          [[1, 'sine'], [1.004, 'triangle']].forEach(([k, ty]) => { const o = c.createOscillator(); o.type = ty; o.frequency.value = f * k; o.connect(g); o.start(t0 + d); o.stop(t0 + d + dur + .02); });
         });
         if (tipo === 'entrante') navigator.vibrate && navigator.vibrate([300, 150, 300]);
       } catch (e) { /* silencioso */ }
     };
-    ring = setInterval(tocar, tipo === 'entrante' ? 2200 : 3200);
+    ring = setInterval(tocar, tipo === 'entrante' ? 3200 : 4000);
     tocar();
   }
 
@@ -160,6 +161,9 @@
     };
     return pc;
   }
+  function limitarBitrate(pc) {
+    try { pc.getSenders().forEach(se => { if (se.track && se.track.kind === 'audio') { const p = se.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 64000; se.setParameters(p).catch(() => {}); } }); } catch (e) {}
+  }
   function agregarCandidato(c) {
     if (!cur || !cur.pc) return;
     if (cur.pc.remoteDescription) cur.pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
@@ -170,9 +174,17 @@
     const { db, collection, onSnapshot } = H.fb();
     return onSnapshot(collection(db, 'llamadas', cur.id, sub), snap => snap.docChanges().forEach(ch => { if (ch.type === 'added') agregarCandidato(ch.doc.data()); }));
   }
+  // Opus a mayor calidad (voz más clara) y con corrección de pérdidas; sin cortar el audio en los silencios.
+  function tunar(sdp) {
+    const m = /a=rtpmap:(\d+) opus\/48000[^\r\n]*/.exec(sdp); if (!m) return sdp;
+    const pt = m[1], extra = 'maxaveragebitrate=64000;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=0;minptime=10';
+    const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+    if (re.test(sdp)) return sdp.replace(re, (all, v) => 'a=fmtp:' + pt + ' ' + v.split(';').filter(x => x && !/^(maxaveragebitrate|stereo|sprop-stereo|useinbandfec|usedtx|minptime)=/.test(x)).concat(extra).join(';'));
+    return sdp.replace(m[0], m[0] + '\r\na=fmtp:' + pt + ' ' + extra);
+  }
   async function microfono() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar el micrófono');
-    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
     catch (e) { throw new Error('Necesito permiso para usar el micrófono'); }
   }
 
@@ -192,8 +204,10 @@
       if (cur !== yo) { yo.stream.getTracks().forEach(t => t.stop()); return; }
       const pc = nuevaConexion(await iceServers());
       yo.stream.getTracks().forEach(t => pc.addTrack(t, yo.stream));
+      limitarBitrate(pc);
       pc.onicecandidate = e => { if (e.candidate) addDoc(collection(db, 'llamadas', yo.id, 'cand_de'), e.candidate.toJSON()).catch(() => {}); };
       const offer = await pc.createOffer();
+      offer.sdp = tunar(offer.sdp);
       await pc.setLocalDescription(offer);
       await setDoc(ref, { de: uid, deNombre: H.nombre(uid), para: otroUid, estado: 'sonando', offer: { type: offer.type, sdp: offer.sdp }, at: serverTimestamp() });
       H.aviso(otroUid, '📞 ' + H.nombre(uid) + ' te está llamando');
@@ -230,11 +244,13 @@
       if (cur !== c) { c.stream.getTracks().forEach(t => t.stop()); return; }
       const pc = nuevaConexion(await iceServers());
       c.stream.getTracks().forEach(t => pc.addTrack(t, c.stream));
+      limitarBitrate(pc);
       pc.onicecandidate = e => { if (e.candidate) addDoc(collection(db, 'llamadas', c.id, 'cand_para'), e.candidate.toJSON()).catch(() => {}); };
       c.unsubs.push(escucharCandidatos('cand_de'));
       await pc.setRemoteDescription(c.data.offer);
       vaciarPendientes();
       const answer = await pc.createAnswer();
+      answer.sdp = tunar(answer.sdp);
       await pc.setLocalDescription(answer);
       await setDoc(doc(db, 'llamadas', c.id), { answer: { type: answer.type, sdp: answer.sdp }, estado: 'aceptada' }, { merge: true });
       c.unsubs.push(H.fb().onSnapshot(doc(db, 'llamadas', c.id), snap => {
