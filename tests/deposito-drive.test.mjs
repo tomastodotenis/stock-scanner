@@ -5,6 +5,14 @@ import { resolve, dirname } from 'node:path';
 import { abrirApp } from './harness.mjs';
 
 const raiz = resolve(dirname(new URL(import.meta.url).pathname), '..');
+async function abrirDep(opc = {}) {
+  const app = await abrirApp(opc);
+  await app.page.addScriptTag({ path: resolve(raiz, 'deposito.js') });
+  await app.page.evaluate(() => { iniciarDeposito(); Deposito._test.exponer(); });
+  return app;
+}
+
+
 const datos = JSON.parse(readFileSync(resolve(raiz, 'deposito-datos.json'), 'utf8'));
 
 // Árbol de ejemplo con la misma forma que "FOTOS PUBLICACIONES": categoría / marca / género / producto
@@ -18,7 +26,7 @@ const ARBOL = {
 };
 
 test('Fotos de Drive: la coincidencia ignora mayúsculas, acentos y errores de tipeo', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     await page.addScriptTag({ path: resolve(raiz, 'deposito-drive.js') });
     const r = await page.evaluate(() => {
@@ -41,7 +49,7 @@ test('Fotos de Drive: la coincidencia ignora mayúsculas, acentos y errores de t
 });
 
 test('Fotos de Drive: encuentra la carpeta por categoría, marca y género y elige sola si es clara', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     await page.addScriptTag({ path: resolve(raiz, 'deposito-drive.js') });
     const r = await page.evaluate(async (A) => {
@@ -68,7 +76,7 @@ test('Fotos de Drive: encuentra la carpeta por categoría, marca y género y eli
 });
 
 test('Fotos de Drive: el ingreso se guarda sin fotos y las fotos se agregan después desde Pendientes', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async ({ D, A }) => {
       depDatos = D; depPruebaCargada = true; isAdmin = true;

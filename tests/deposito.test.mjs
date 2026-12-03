@@ -5,10 +5,18 @@ import { resolve, dirname } from 'node:path';
 import { abrirApp } from './harness.mjs';
 
 const raiz = resolve(dirname(new URL(import.meta.url).pathname), '..');
+async function abrirDep(opc = {}) {
+  const app = await abrirApp(opc);
+  await app.page.addScriptTag({ path: resolve(raiz, 'deposito.js') });
+  await app.page.evaluate(() => { iniciarDeposito(); Deposito._test.exponer(); });
+  return app;
+}
+
+
 const datos = JSON.parse(readFileSync(resolve(raiz, 'deposito-datos.json'), 'utf8'));
 
 test('Depósito: SKU, código interno, nombre y duplicados', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate((D) => {
       depDatos = D;
@@ -45,7 +53,7 @@ test('Depósito: SKU, código interno, nombre y duplicados', async () => {
 });
 
 test('Depósito: el apartado es solo para admin y no toca stock ni catálogo', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(() => {
       const out = {};
@@ -65,7 +73,7 @@ test('Depósito: el apartado es solo para admin y no toca stock ni catálogo', a
 });
 
 test('Escanear/Consulta: el SKU escrito en minúsculas encuentra el producto', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async () => {
       catalog = { 'SKE129202WHT5': { name: 'Zapatilla Skechers', sku: 'SKE129202WHT5', barcode: '199025534642', talle: '5', canonical: '199025534642' } };
@@ -80,7 +88,7 @@ test('Escanear/Consulta: el SKU escrito en minúsculas encuentra el producto', a
 });
 
 test('Escanear/Consulta: un SKU base sin talle muestra los talles disponibles', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async () => {
       const mk = (t) => ({ name: 'Zapatilla Skechers', sku: 'SKE129202WHT' + t, barcode: '1990' + t, talle: t, canonical: '1990' + t });
@@ -98,7 +106,7 @@ test('Escanear/Consulta: un SKU base sin talle muestra los talles disponibles', 
 });
 
 test('Depósito: si no se pueden cargar las listas, no reintenta en bucle', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async () => {
       isAdmin = true; depDatos = null; depPruebaCargada = true;
@@ -115,7 +123,7 @@ test('Depósito: si no se pueden cargar las listas, no reintenta en bucle', asyn
 });
 
 test('Depósito: con − / + en el primer depósito el otro recibe lo que sobra', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(() => {
       depositos = { dep_a: { id: 'dep_a', nombre: 'Soler' }, dep_b: { id: 'dep_b', nombre: 'Local' } };
@@ -147,7 +155,7 @@ test('Depósito: con − / + en el primer depósito el otro recibe lo que sobra'
 });
 
 test('Depósito: "Características" queda abierta después de elegir un valor', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async () => {
       isAdmin = true; depDatos = { marcas: {}, genero: [], color: ['Negro'], matp: [], suela: [], inter: [], origen: [], disc: [], talle: ['9'], cats: [] };
@@ -172,7 +180,7 @@ test('Depósito: "Características" queda abierta después de elegir un valor', 
 });
 
 test('Depósito: borrador de publicación de MeLi', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(() => {
       depDatos = { marcas: { Hoka: 'HKA' }, genero: [], color: [], matp: [], suela: [], inter: [], origen: [], disc: [], talle: ['9', '10'], cats: [] };
@@ -192,7 +200,7 @@ test('Depósito: borrador de publicación de MeLi', async () => {
 });
 
 test('Modo Único: manda al sector de únicos solo los de 1 unidad y no toca el stock', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(async () => {
       const mk = (k) => ({ name: 'Zapatilla ' + k, sku: 'SKU' + k, barcode: k, talle: '9', canonical: k });
@@ -226,7 +234,7 @@ test('Modo Único: manda al sector de únicos solo los de 1 unidad y no toca el 
 });
 
 test('Depósito: color y título arrancan cada palabra con mayúscula', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate((D) => {
       depDatos = D; depPruebaCargada = true; isAdmin = true;
@@ -249,7 +257,7 @@ test('Depósito: color y título arrancan cada palabra con mayúscula', async ()
 });
 
 test('Depósito: marca con código de fábrica distinto por talle', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate((D) => {
       depDatos = D; catalog = {};
@@ -268,7 +276,7 @@ test('Depósito: marca con código de fábrica distinto por talle', async () => 
 });
 
 test('Depósito: los talles se ordenan 7, 7M, 8, 8M… y las letras de XS a XXL', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     const r = await page.evaluate(() => ({
       num: ['9M', '8', '7M', '10', '7', '9', '8M', '10M'].sort(depTalleCmp),
@@ -281,7 +289,7 @@ test('Depósito: los talles se ordenan 7, 7M, 8, 8M… y las letras de XS a XXL'
 });
 
 test('Planilla: orden por sector y la impresión puede ignorar el filtro de depósito', async () => {
-  const { page, errores, cerrar } = await abrirApp({});
+  const { page, errores, cerrar } = await abrirDep({});
   try {
     await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
     await page.evaluate(() => iniciarPlanilla());

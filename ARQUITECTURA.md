@@ -9,6 +9,7 @@ App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore
   - `llamadas.js`: llamadas de voz uno a uno (WebRTC; la señal viaja por Firestore, colección `llamadas`).
   - `avisos.js`: sonido de mensajes, permiso y registro de avisos (push), globito con número y "Revisar avisos".
   - `planilla.js`: Planilla de búsqueda (importar ventas de MeLi, orden, impresión, juntado y descuento de stock). Prueba con `Planilla._test`.
+  - `deposito.js`: Depósito (alta de productos, ingreso de mercadería, pendientes de publicar). En pruebas: `Deposito._test.exponer()`.
   - `salud.js`: panel de salud del sistema (solo admin).
   - `entorno.js`: entorno de prueba (otra base de datos, sin envíos a Mercado Libre).
 - `firebase-messaging-sw.js`: avisos con la app cerrada y número en el ícono.
