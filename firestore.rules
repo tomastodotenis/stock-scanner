@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Todo lo que no es mensajería ni llamadas: igual que antes (cualquier usuario logueado lee y escribe) ──
+    match /{col}/{document=**} {
+      allow read, write: if request.auth != null && col != 'chats' && col != 'llamadas';
+    }
+
+    // ── Mensajería interna ──
+    // Chat 1 a 1: el id son los dos uid ordenados y unidos con "_"  →  solo esos dos pueden leerlo o escribirlo.
+    // Canal general: el id es "todos"  →  lo ve cualquier usuario logueado.
+    function esParticipante(chatId) {
+      return request.auth != null
+        && (chatId == 'todos' || request.auth.uid in chatId.split('_'));
+    }
+
+    match /chats/{chatId} {
+      allow get: if esParticipante(chatId);
+      // la lista de "mis chats" (consulta por miembros)
+      allow list: if request.auth != null && request.auth.uid in resource.data.miembros;
+      allow create, update: if esParticipante(chatId)
+        && (chatId == 'todos' || request.resource.data.miembros.hasOnly(chatId.split('_')));
+      allow delete: if false;
+
+      match /mensajes/{msgId} {
+        allow read: if esParticipante(chatId);
+        allow create: if esParticipante(chatId)
+          && request.resource.data.de == request.auth.uid
+          && request.resource.data.texto is string
+          && request.resource.data.texto.size() <= 2000;
+        allow update, delete: if false;
+      }
+    }
+
+    // ── Llamadas de voz ──
+    // Solo quien llama y quien recibe pueden ver o tocar una llamada y sus rutas de red.
+    // Nadie puede crear una llamada a nombre de otra persona ni cambiar de quién es.
+    function enLlamada(llamadaId) {
+      let l = get(/databases/$(database)/documents/llamadas/$(llamadaId)).data;
+      return request.auth != null && (l.de == request.auth.uid || l.para == request.auth.uid);
+    }
+
+    match /llamadas/{llamadaId} {
+      allow create: if request.auth != null
+        && request.resource.data.de == request.auth.uid
+        && request.resource.data.para is string;
+      allow get, list: if request.auth != null
+        && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid);
+      allow update: if request.auth != null
+        && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid)
+        && request.resource.data.de == resource.data.de
+        && request.resource.data.para == resource.data.para;
+      allow delete: if false;
+
+      match /{sub}/{candId} {
+        allow read, create: if enLlamada(llamadaId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -209,11 +209,15 @@
       const pc = nuevaConexion(await iceServers());
       yo.stream.getTracks().forEach(t => pc.addTrack(t, yo.stream));
       limitarBitrate(pc);
-      pc.onicecandidate = e => { if (e.candidate) addDoc(collection(db, 'llamadas', yo.id, 'cand_de'), e.candidate.toJSON()).catch(() => {}); };
+      // Las rutas de red se guardan recién cuando la llamada ya existe en la base (las reglas de seguridad lo exigen).
+      const cola = []; let existe = false;
+      const mandar = c => addDoc(collection(db, 'llamadas', yo.id, 'cand_de'), c).catch(() => {});
+      pc.onicecandidate = e => { if (!e.candidate) return; const c = e.candidate.toJSON(); if (existe) mandar(c); else cola.push(c); };
       const offer = await pc.createOffer();
       offer.sdp = tunar(offer.sdp);
       await pc.setLocalDescription(offer);
       await setDoc(ref, { de: uid, deNombre: H.nombre(uid), para: otroUid, estado: 'sonando', offer: { type: offer.type, sdp: offer.sdp }, at: serverTimestamp() });
+      existe = true; cola.splice(0).forEach(mandar);
       H.aviso(otroUid, '📞 ' + H.nombre(uid) + ' te está llamando');
       sonar('saliente');
       yo.tTimeout = setTimeout(() => { if (cur === yo && !yo.t0) fin('No atendió', 'perdida'); }, SONANDO_MS);
