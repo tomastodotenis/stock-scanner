@@ -19,6 +19,7 @@
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=1" defer></script>
   <script src="deposito.js?v=1" defer></script>
+  <script src="operador.js?v=1" defer></script>
   <script src="llamadas.js?v=5" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=1"></script>
@@ -1475,6 +1476,10 @@
       <input type="text" id="profileName" class="inp" placeholder="Tu nombre y apellido" />
       <div style="font-size:.72rem;color:var(--muted);margin-top:4px;">Este nombre aparece en todos tus movimientos.</div>
     </div>
+    <div id="profCompBox" style="display:none;border-top:1px solid var(--border);padding-top:10px;">
+      <button class="btn btn-ghost btn-sm" onclick="closeProfile();Operador.setCompartido(true)" style="width:100%;justify-content:center;">👥 Usar este aparato entre varias personas</button>
+      <div style="font-size:.7rem;color:var(--muted);margin-top:4px;">Una sola cuenta; cada persona se identifica con su llave o con un botón.</div>
+    </div>
     <div style="display:flex;gap:8px;">
       <button class="btn btn-primary btn-sm" onclick="saveProfile()" style="flex:1;justify-content:center;">Guardar</button>
       <button class="btn btn-ghost btn-sm" onclick="closeProfile()" style="flex:1;justify-content:center;">Cancelar</button>
@@ -1562,7 +1567,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120162';
+const APP_BUILD = '2026120163';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2122,7 +2127,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         // el del usuario anterior hasta que carguemos el de la nube.
         const lastUid=localStorage.getItem('ss_lastUid');
         if(lastUid!==user.uid){
-          localStorage.removeItem('ss_displayName');
+          localStorage.removeItem('ss_displayName');localStorage.removeItem('ss_operador');localStorage.removeItem('ss_compartido');
         }
         localStorage.setItem('ss_lastUid', user.uid);
         document.getElementById('loginScreen').style.display='none';
@@ -2161,6 +2166,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&document.getElementB
 // tenerlo acá duplicado hacía que cada tecla contara el dígito dos veces)
 window.doLogout=async function(){
   if(!confirm('¿Cerrar sesión?'))return;
+  if(window.Operador)window.Operador.alCerrarSesion();
   await markOffline();
   await msgQuitarPushToken();
   const{auth,signOut}=fb();await signOut(auth);
@@ -2393,6 +2399,7 @@ async function mostrarTallesDeBase(base,re,rh,rb){
 }
 async function processCode(rawCode,fromCam){
   const code=normCodigoEscaneado(rawCode);if(!code)return;
+  if(window.Operador&&window.Operador.intentar(code))return; // llave personal: cambia quién usa el aparato
   if(fromCam){
     const now=Date.now();
     if(code===lastScan&&now-lastScanSeen<CAM_SOLTAR){lastScanSeen=now;return;} // sigue enfocando el mismo código: no se cuenta de nuevo
@@ -4333,7 +4340,8 @@ window.setTipoTraslado=function(tipo){
 };
 window.confirmarResp=function(){
   const input=document.getElementById('tResp');
-  const v=input.value.trim();
+  let v=input.value.trim();
+  if(!v&&window.Operador&&window.Operador.actual()){const eo=Object.values(empleados).find(e=>e.nombre===window.Operador.actual());if(eo)v=eo.codigo;} // aparato compartido: responsable = quien está usando la app
   if(!v){showToast('Escaneá el código de barras del responsable','err');return;}
   const emp=Object.values(empleados).find(e=>e.codigo===v);
   if(!emp){showToast('Código no registrado. Cargalo en la sección Empleados.','err');return;}
@@ -4701,7 +4709,7 @@ function vibrateDevice(ok){if(navigator.vibrate)navigator.vibrate(ok?[60]:[80,60
 // ── DISPLAY NAME ──
 let displayName = '';
 function getDisplayName(){
-  return localStorage.getItem('ss_displayName') || currentUser?.email?.split('@')[0] || '—';
+  return (window.Operador&&window.Operador.actual())||localStorage.getItem('ss_displayName') || currentUser?.email?.split('@')[0] || '—';
 }
 async function fbLoadProfile(){
   if(!currentUser)return;
@@ -4724,7 +4732,9 @@ function updateDisplayName(){
 
 // ── PROFILE ──
 window.openProfile = function(){
+  if(window.Operador&&window.Operador.compartido()){window.Operador.abrir();return;} // aparato compartido: se elige quién usa la app
   document.getElementById('profileName').value = getDisplayName();
+  const pcb=document.getElementById('profCompBox');if(pcb)pcb.style.display=isAdmin?'block':'none';
   document.getElementById('profileModal').classList.add('show');
 };
 window.closeProfile = function(){
@@ -7340,6 +7350,7 @@ function startMensajeria(){
   msgIniciarAvisos();
   iniciarPlanilla();
   iniciarDeposito();
+  iniciarOperador();
   msgRegistrarPush();
   msgIniciarLlamadas();
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
@@ -7353,6 +7364,11 @@ async function msgAvisoChat(otroUid,texto){
       setDoc(doc(db,'chats',chatId),{tipo:'dm',miembros:chatId.split('_'),ultimoMsg:texto,ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}},{merge:true})]);
     msgNotificarPush(chatId);
   }catch(e){console.error('aviso llamada',e);}
+}
+function iniciarOperador(){
+  if(!window.Operador)return;
+  window.Operador.iniciar({empleados:()=>empleados,toast:(...a)=>showToast(...a),esc:escHtml,esAdmin:()=>isAdmin,refrescar:updateDisplayName,beep:(...a)=>playBeep(...a)});
+  window.Operador.alIniciarSesion();
 }
 function iniciarDeposito(){
   if(!window.Deposito)return;
