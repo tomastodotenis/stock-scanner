@@ -118,6 +118,7 @@
   // ── "🩺 Revisar avisos": qué le falta a este aparato y pruebas ──
   async function diagnostico() {
     const box = document.getElementById('msgDiagBox'); if (!box) return;
+    if (box.style.display === 'block') { box.style.display = 'none'; return; } // segundo toque: se esconde
     box.style.display = 'block'; box.textContent = 'Revisando...';
     const ok = b => b ? '✔' : '✖', L = [];
     const perm = ('Notification' in window) ? Notification.permission : 'no disponible';

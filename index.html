@@ -710,7 +710,7 @@
           <span>🔔 Sonido de mensajes</span>
           <select id="msgTonoSel" class="inp" style="flex:none;width:auto;" onchange="msgElegirTono(this.value)"></select>
           <button class="btn btn-ghost btn-sm" onclick="msgProbarTono()">▶ Probar</button>
-          <button class="btn btn-ghost btn-sm" onclick="msgDiagnostico()">🩺 Revisar avisos</button>
+          <button class="btn btn-ghost btn-sm" id="msgDiagBtn" style="display:none;" onclick="msgDiagnostico()">🩺 Revisar avisos</button>
           <div id="msgDiagBox" style="display:none;flex-basis:100%;font-size:.76rem;line-height:1.5;"></div>
         </div>
         <div class="stbl" id="msgLista"><div class="empty"><p>Cargando...</p></div></div>
@@ -1562,7 +1562,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120161';
+const APP_BUILD = '2026120162';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -4783,7 +4783,7 @@ window.pinPress = function(key){
   if(pinBuffer.length===4){
     setTimeout(()=>{
       if(pinBuffer===ADMIN_PIN){
-        isAdmin=true;
+        isAdmin=true;msgDiagVisible();
         document.getElementById('adminModal').classList.remove('show');
         document.getElementById('adminBadge').style.display='block';
         document.getElementById('tabEmpleados').style.display='flex';
@@ -5211,7 +5211,7 @@ window.requireAdmin = function(fn){
 };
 
 window.salirAdmin = function(){
-  isAdmin=false;
+  isAdmin=false;msgDiagVisible();
   // Hide admin-only tabs immediately
   ['tabAlertas','tabEmpleados','tabAuditoria','tabMeli','tabDeposito'].forEach(id=>{
     const el=document.getElementById(id);
@@ -7369,8 +7369,10 @@ function iniciarPlanilla(){
     fbAddMov:(...a)=>fbAddMov(...a),makeMov:(...a)=>makeMov(...a),fbSaveStock:(...a)=>fbSaveStock(...a),updateHeader:(...a)=>updateHeader(...a),
     renderStock:(...a)=>renderStock(...a),pushStockToMeli:(...a)=>pushStockToMeli(...a)});
 }
+function msgDiagVisible(){const b=document.getElementById('msgDiagBtn');if(b)b.style.display=isAdmin?'':'none';} // la revisión técnica es solo para el admin
 function msgIniciarAvisos(){
   if(!window.Avisos)return;
+  msgDiagVisible();
   window.Avisos.iniciar({fb,user:()=>currentUser,toast:showToast,esc:escHtml,audio:ensureAudioCtx,logError,vapid:PUSH_VAPID_KEY,worker:MELI_WORKER_URL,refrescarBadge:msgActualizarBadge});
 }
 function msgIniciarLlamadas(){
