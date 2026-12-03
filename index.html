@@ -15,6 +15,7 @@
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="favicon.png" />
   <script src="avisos.js?v=1" defer></script>
+  <script src="planilla.js?v=1" defer></script>
   <script src="llamadas.js?v=5" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=1"></script>
@@ -1558,7 +1559,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120158';
+const APP_BUILD = '2026120159';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -1753,21 +1754,8 @@ async function fbSaveEmpleados(){
 }
 // Comparte la Planilla de Búsqueda (ventas importadas + qué se fue marcando como "juntado")
 // entre todos los dispositivos conectados — se sube desde la compu y se ve en el celu, y viceversa.
-async function fbSavePlanilla(){
-  if(!currentUser)return;
-  try{const{db,doc,setDoc}=fb();await setDoc(doc(db,'config','planilla'),{data:planillaData,upd:new Date().toISOString(),por:getDisplayName()});}catch(e){console.error(e);}
-}
-function fbListenPlanilla(){
-  try{
-    const{db,doc,onSnapshot}=fb();
-    if(unsubPlanilla)unsubPlanilla();
-    unsubPlanilla=onSnapshot(doc(db,'config','planilla'),snap=>{
-      if(!snap.exists())return;
-      planillaData=snap.data().data||[];
-      renderPlanilla();
-    });
-  }catch(e){console.error(e);}
-}
+function fbListenPlanilla(){ if(window.Planilla)window.Planilla.escuchar(); }
+function renderPlanilla(){ if(window.Planilla)window.Planilla.render(); }
 async function fbAddMov(mov){
   if(!currentUser)return;
   try{const{db,collection,addDoc,serverTimestamp}=fb();await addDoc(collection(db,'movimientos'),{...mov,createdAt:serverTimestamp()});}catch(e){console.error(e);}
@@ -6990,448 +6978,8 @@ function renderRanking(){
   if(legend) legend.style.display = hasPromos ? 'flex' : 'none';
 }
 
-// ── PLANILLA DE BÚSQUEDA (ventas MeLi → sector/depósito) ──
-let planillaData=[];
-let unsubPlanilla=null;
-const pz=document.getElementById('planillaZone'),pfi=document.getElementById('planillaFileInput');
-pz.addEventListener('click',()=>pfi.click());
-pz.addEventListener('dragover',e=>{e.preventDefault();pz.style.borderColor='var(--accent-line)';});
-pz.addEventListener('dragleave',()=>pz.style.borderColor='');
-pz.addEventListener('drop',e=>{e.preventDefault();pz.style.borderColor='';if(e.dataTransfer.files[0])processPlanillaFile(e.dataTransfer.files[0]);});
-pfi.addEventListener('change',()=>{if(pfi.files[0])processPlanillaFile(pfi.files[0]);});
-
+// ── PLANILLA: vive en planilla.js. Esta función de búsqueda la comparte también la Auditoría ──
 function normPlanilla(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
-
-// Busca en qué depósito(s)/sector(es) hay stock de un SKU de MeLi (=canonical en el catálogo)
-function ubicarSku(sku){
-  const entry=catalog[String(sku).trim()];
-  if(!entry) return {deposito:'❓ No está en el catálogo',sector:'—',sinUbicar:true,depIds:[]};
-  const can=entry.canonical;
-  const matches=[];
-  Object.keys(depositos).forEach(depId=>{
-    const qty=getStockInDep(depId,can);
-    if(qty<=0)return;
-    const secId=(sectorMapDB[depId]||{})[can];
-    const secNombre=secId&&sectoresDB[depId]&&sectoresDB[depId][secId]?sectoresDB[depId][secId].nombre:'Sin sector';
-    const depNombre=depositos[depId]?.nombre||depId;
-    matches.push({depId,depNombre,secNombre,qty});
-  });
-  if(!matches.length) return {deposito:'⚠️ Sin stock',sector:'—',sinUbicar:true,depIds:[]};
-  return {
-    deposito:matches.map(m=>`${m.depNombre} (${m.qty})`).join(' + '),
-    sector:matches.map(m=>m.secNombre).join(' + '),
-    sinUbicar:false,
-    depIds:matches.map(m=>m.depId)
-  };
-}
-
-function processPlanillaFile(file){
-  const r=new FileReader();
-  r.onload=e=>{
-    const st=document.getElementById('planillaStatus');
-    try{
-      const wb=XLSX.read(e.target.result,{type:'array'});
-      const ws=wb.Sheets[wb.SheetNames[0]];
-      // El export de MeLi trae varias filas de encabezado/promo arriba (varían según el reporte
-      // y cambian de vez en cuando) antes de la fila real de columnas. En vez de asumir un número
-      // fijo de filas, buscamos la fila que contiene la columna "SKU" y arrancamos desde ahí.
-      const rawRows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
-      const headerIdx=rawRows.findIndex(r=>r.some(cell=>String(cell||'').trim().toUpperCase()==='SKU'));
-      if(headerIdx===-1){
-        st.style.display='block';st.className='ist err';
-        st.innerHTML='❌ No se encontró la columna "SKU" en el archivo. ¿Es el reporte de Ventas de Mercado Libre?';
-        return;
-      }
-      const rows=XLSX.utils.sheet_to_json(ws,{range:headerIdx,defval:''});
-      const out=[];
-      let pid=0;
-      rows.forEach(row=>{
-        const sku=String(row['SKU']||'').trim();
-        if(!sku)return; // filas de estado sin producto (cambios/reclamos)
-        const unidades=Number(row['Unidades'])||1;
-        const titulo=String(row['Título de la publicación']||'').trim();
-        const variante=String(row['Variante']||'').trim();
-        const ub=ubicarSku(sku);
-        out.push({id:'p'+(pid++),unidades,sku,titulo,variante,deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false});
-      });
-      if(!out.length){
-        st.style.display='block';st.className='ist err';
-        st.innerHTML='❌ No se encontraron filas con SKU en el archivo';
-        return;
-      }
-      planillaData=out;
-      st.style.display='block';st.className='ist ok';
-      st.innerHTML=`✅ <b>${out.length} ventas</b> procesadas`;
-      showToast(`${out.length} ventas procesadas`,'ok');
-      fbSavePlanilla();
-      const df=document.getElementById('planillaDepFilter');
-      if(df)df.value='';
-      renderPlanilla();
-    }catch(err){
-      st.style.display='block';st.className='ist err';
-      st.innerHTML=`❌ ${err.message}`;
-    }
-  };
-  r.readAsArrayBuffer(file);
-}
-
-// Trae directo de la API de Mercado Libre los pedidos "listos para imprimir"
-// (vía el endpoint /ordenes/pendientes-imprimir del Worker meli-proxy), para
-// no depender de que alguien suba el Excel manual todos los días.
-async function actualizarPendientesImprimir(){
-  const st=document.getElementById('planillaStatus');
-  st.style.display='block';st.className='ist';st.innerHTML='⏳ Consultando pedidos pendientes de imprimir en Mercado Libre...';
-  try{
-    const res=await fetch(MELI_WORKER_URL+'/ordenes/pendientes-imprimir');
-    const data=await res.json();
-    if(data.error){
-      st.className='ist err';st.innerHTML=`❌ ${data.error}`;
-      return;
-    }
-    if(!data.pedidos||!data.pedidos.length){
-      st.className='ist err';st.innerHTML='❌ No hay pedidos pendientes de imprimir en este momento.';
-      return;
-    }
-    const out=[];
-    let pid=0;
-    data.pedidos.forEach(p=>{
-      const sku=String(p.sku||'').trim();
-      if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
-      const ub=ubicarSku(sku);
-      out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||'')});
-    });
-    if(!out.length){
-      st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
-      return;
-    }
-    // Conserva lo ya hecho: si una venta que ya estaba en la planilla sigue pendiente en MeLi, mantiene su
-    // estado (juntada / salida hecha) y su id. Solo las ventas nuevas entran sin marcar.
-    const clavePl=r=>[r.ventaId||'',r.sku,r.unidades,r.shipmentId||''].join('|');
-    const previas={};
-    (planillaData||[]).forEach(r=>{if(!r.ventaId)return;(previas[clavePl(r)]=previas[clavePl(r)]||[]).push(r);});
-    const idsUsados=new Set();
-    let conservadas=0;
-    out.forEach(r=>{
-      const prev=(previas[clavePl(r)]||[]).shift();
-      if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;r._conservada=true;idsUsados.add(r.id);conservadas++;}
-    });
-    let nid=0;
-    out.forEach(r=>{
-      if(r._conservada){delete r._conservada;return;}
-      while(idsUsados.has('p'+nid))nid++;
-      r.id='p'+nid;idsUsados.add(r.id);
-    });
-    planillaData=out;
-    st.className='ist ok';
-    st.innerHTML=`✅ <b>${out.length} ventas</b> en la lista · ${out.length-conservadas} nuevas · ${conservadas} ya estaban`;
-    showToast(`${out.length-conservadas} ventas nuevas (${conservadas} ya estaban)`,'ok');
-    fbSavePlanilla();
-    const df=document.getElementById('planillaDepFilter');
-    if(df)df.value='';
-    renderPlanilla();
-    planillaCargarDespachos(); // las fechas de despacho se completan después, sin hacer esperar la lista
-  }catch(err){
-    st.style.display='block';st.className='ist err';
-    st.innerHTML=`❌ ${err.message}`;
-  }
-}
-// Fecha/hora de despacho de cada envío: son muchas consultas a MeLi, así que se piden en segundo plano,
-// varias tandas de 20 a la vez, y la lista se va completando sin bloquear nada.
-let _planDespachoN=0;
-async function planillaCargarDespachos(){
-  const mi=++_planDespachoN;
-  const st=document.getElementById('planillaStatus');
-  const ids=[...new Set(planillaData.map(r=>r.shipmentId).filter(Boolean))];
-  if(!ids.length)return;
-  const tandas=[];for(let i=0;i<ids.length;i+=20)tandas.push(ids.slice(i,i+20));
-  let hechas=0,cambios=false;
-  const nota=()=>{if(_planDespachoN===mi&&st)st.innerHTML=`✅ Lista lista · ⏳ trayendo fechas de despacho ${Math.min(hechas*20,ids.length)} de ${ids.length}`;};
-  nota();
-  const worker=async()=>{
-    while(tandas.length&&_planDespachoN===mi){
-      const t=tandas.shift();
-      try{
-        const rr=await fetch(`${MELI_WORKER_URL}/envios/despacho?ids=${t.join(',')}`);
-        const dd=await rr.json();
-        const info=dd.envios||{};
-        planillaData.forEach(r=>{if(r.shipmentId&&info[r.shipmentId]){r.despacho=info[r.shipmentId];cambios=true;}});
-      }catch(e){console.error('despacho',e);}
-      hechas++;nota();
-    }
-  };
-  await Promise.all([worker(),worker(),worker(),worker()]);
-  if(_planDespachoN!==mi)return;
-  if(st)st.innerHTML='✅ Lista lista · fechas de despacho al día';
-  if(cambios){renderPlanilla();fbSavePlanilla();}
-}
-
-// Devuelve las filas de la planilla que coinciden con el buscador y el depósito elegidos
-// (lo mismo que se ve en pantalla) — usado tanto para pintar la tabla como para exportar.
-function planillaOrdenar(arr){
-  const o=document.getElementById('planillaOrden')?.value||'';
-  if(!o)return arr;
-  const col=window._planCol||(window._planCol=new Intl.Collator('es',{numeric:true,sensitivity:'base'}));
-  const cmp=(a,b)=>col.compare(String(a||''),String(b||''));
-  const sec=r=>r.sector&&r.sector!=='—'?r.sector:'\uffff'; // sin sector, al final
-  const k={
-    sector:(a,b)=>cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
-    dep_sector:(a,b)=>cmp(a.deposito||'\uffff',b.deposito||'\uffff')||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
-    titulo:(a,b)=>cmp(a.titulo,b.titulo)||cmp(a.variante,b.variante)
-  }[o];
-  return k?arr.slice().sort(k):arr;
-}
-function planillaFiltradas(ignorarDep){
-  const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');
-  const depSel=ignorarDep?'':(document.getElementById('planillaDepFilter')?.value||'');
-  return planillaOrdenar(planillaData.filter(r=>{
-    if(depSel&&!(r.depIds||[]).includes(depSel))return false;
-    if(!q)return true;
-    return normPlanilla(r.sku).includes(q)||normPlanilla(r.titulo).includes(q)||normPlanilla(r.variante).includes(q);
-  }));
-}
-
-// Repuebla el desplegable de depósito sin perder lo elegido (se llama en cada render porque los
-// datos pueden llegar de otro dispositivo, no solo de una importación hecha acá mismo).
-function planillaPoblarDepFiltro(){
-  const df=document.getElementById('planillaDepFilter');
-  if(!df)return;
-  const cur=df.value;
-  const depOpts=Object.entries(depositos).map(([id,d])=>`<option value="${id}">${d.nombre}</option>`).join('');
-  df.innerHTML='<option value="">Todos los depósitos</option>'+depOpts;
-  df.value=(cur&&depositos[cur])?cur:'';
-}
-
-// Resalta "Talle : ..." dentro del texto de variante con el mismo color que sector/depósito,
-// para que se vea de un vistazo al juntar el pedido.
-function planillaVarianteHTML(variante){
-  if(!variante)return '';
-  const m=variante.match(/Talle\s*:\s*[^|]+/i);
-  if(!m)return variante;
-  const resto=(variante.slice(0,m.index)+variante.slice(m.index+m[0].length)).replace(/\s*\|\s*\|\s*/,' | ').replace(/^\s*\|\s*|\s*\|\s*$/g,'');
-  const talleHTML=`<span class="rsec">${m[0].trim()}</span>`;
-  return resto?`${talleHTML} · ${resto}`:talleHTML;
-}
-
-
-// Línea de despacho bajo el título, al estilo de la pantalla de ventas de MeLi:
-//   "Etiqueta lista para imprimir" (link a la venta) + cuándo hay que entregar el paquete.
-// La hora sale del SLA de MeLi (expected_date). Ojo: MeLi no informa el fin de la ventana de colecta.
-function planillaDespachoHTML(r){
-  if(!r.ventaId&&!r.despacho)return '';
-  const link=r.ventaId?`https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(r.ventaId)}/detalle`:null;
-  const etiqueta=link?`<a href="${link}" target="_blank" rel="noopener" style="color:var(--blue-text);text-decoration:none;">🏷️ Etiqueta lista para imprimir</a>`:'🏷️ Etiqueta lista para imprimir';
-  const d=r.despacho;
-  let linea='';
-  if(d&&d.expected_date){
-    const f=new Date(d.expected_date);
-    const tz={timeZone:'America/Argentina/Buenos_Aires'};
-    const diaKey=x=>x.toLocaleDateString('en-CA',tz);
-    const hoy=new Date(),man=new Date(Date.now()+864e5);
-    const hora=f.toLocaleTimeString('es-AR',{...tz,hour:'2-digit',minute:'2-digit',hour12:false});
-    const vencido=f.getTime()<Date.now()||d.sla_status==='delayed';
-    let cuando;
-    if(diaKey(f)===diaKey(hoy))cuando='hoy';
-    else if(diaKey(f)===diaKey(man))cuando='mañana';
-    else cuando='el '+f.toLocaleDateString('es-AR',{...tz,weekday:'long',day:'numeric',month:'numeric'});
-    const tipo=d.logistic_type==='cross_docking'?'🚚 Colecta':d.logistic_type==='self_service'?'⚡ Flex':'📦 Despacho';
-    const col=vencido?'var(--danger)':'var(--muted)';
-    linea=`<div style="font-size:.7rem;color:${col};${vencido?'font-weight:700;':''}">${vencido?'⚠️ Demorado · ':''}${tipo}: ${cuando} ${hora} hs</div>`;
-  }
-  return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}</div>${linea}`;
-}
-
-function renderPlanilla(){
-  const hasData=planillaData.length>0;
-  document.getElementById('planillaStats').style.display=hasData?'grid':'none';
-  document.getElementById('planillaScanWrap').style.display=hasData?'block':'none';
-  document.getElementById('planillaSearchWrap').style.display=hasData?'flex':'none';
-  document.getElementById('planillaActions').style.display=hasData?'flex':'none';
-  document.getElementById('planillaTbl').style.display=hasData?'block':'none';
-  document.getElementById('planillaEmpty').style.display=hasData?'none':'block';
-  if(!hasData)return;
-
-  planillaPoblarDepFiltro();
-  const filtered=planillaFiltradas();
-  const depSel=document.getElementById('planillaDepFilter')?.value||'';
-
-  document.getElementById('planillaTotalUnid').textContent=planillaData.reduce((s,r)=>s+r.unidades,0).toLocaleString('es-AR');
-  document.getElementById('planillaTotalFilas').textContent=planillaData.length;
-  document.getElementById('planillaJuntadas').textContent=planillaData.filter(r=>r.checked).length;
-
-  // El 3er cuadrito muestra "Sin ubicar" normalmente, pero si hay un depósito
-  // elegido pasa a mostrar cuánto falta juntar (unidades pendientes) en ESE
-  // depósito puntual — es el dato que sirve cuando vas a buscar en un lugar.
-  const sinUbicarTile=document.getElementById('planillaSinUbicar');
-  const sinUbicarLabel=document.getElementById('planillaSinUbicarLabel');
-  if(depSel){
-    const depNombre=depositos[depSel]?.nombre||depSel;
-    const aBuscar=planillaData.filter(r=>!r.checked&&(r.depIds||[]).includes(depSel)).reduce((s,r)=>s+r.unidades,0);
-    sinUbicarTile.textContent=aBuscar.toLocaleString('es-AR');
-    sinUbicarTile.style.color='var(--accent-text)';
-    sinUbicarLabel.textContent=`A buscar en ${depNombre}`;
-  }else{
-    sinUbicarTile.textContent=planillaData.filter(r=>r.sinUbicar).length;
-    sinUbicarTile.style.color='var(--danger)';
-    sinUbicarLabel.textContent='Sin ubicar';
-  }
-
-  const list=document.getElementById('planillaList');
-  if(!filtered.length){
-    list.innerHTML='<div class="empty"><div class="icon">🔍</div><p>Sin resultados.</p></div>';
-    return;
-  }
-  list.innerHTML=filtered.map(r=>`
-    <div class="stbl-row" style="grid-template-columns:50px 110px 1fr 160px 120px 50px;min-width:690px;${r.checked?'opacity:.45;':''}">
-      <div class="rqty" style="border-right:1px solid var(--border);">${r.checked?'✅':r.unidades}</div>
-      <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku}</div>
-      <div style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">
-        <div class="rname">${r.titulo||'—'}</div>
-        ${r.variante?`<div class="rsku">${planillaVarianteHTML(r.variante)}</div>`:''}
-        ${planillaDespachoHTML(r)}
-      </div>
-      <div class="rsec" style="border-right:1px solid var(--border);${r.sinUbicar?'color:var(--danger);':''}">${r.deposito}</div>
-      <div class="rsec" style="border-right:1px solid var(--border);">${r.sector}</div>
-      <div style="text-align:center;">${r.sinUbicar?'':`<button class="btn ${r.checked?'btn-ghost':'btn-primary'} btn-sm" style="padding:3px 6px;font-size:.7rem;" onclick="planillaMarcarJuntada('${r.id}')" title="${r.checked?'Desmarcar juntada':'Marcar como juntada'}">${r.checked?'↩':'✅'}</button>`}</div>
-    </div>`).join('');
-}
-
-window.imprimirPlanilla=function(){
-  const soloDep=!!document.getElementById('planillaImpSoloDep')?.checked;
-  const data=planillaFiltradas(!soloDep);
-  if(!data.length){showToast('No hay filas para imprimir','err');return;}
-  const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const now=new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-  const dep=document.getElementById('planillaDepFilter');
-  const depTxt=soloDep&&dep&&dep.value?dep.options[dep.selectedIndex].text:'Todos los depósitos';
-  const ord=document.getElementById('planillaOrden');const ordTxt=ord&&ord.value?ord.options[ord.selectedIndex].text.replace('Orden: ',''):'';
-  const q=(document.getElementById('planillaSearch')?.value||'').trim();
-  const uni=data.reduce((a,r)=>a+(Number(r.unidades)||0),0);
-  const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}</td><td>${esc(r.titulo||'—')}${r.variante?`<div class="v">${esc(typeof r.variante==='string'?r.variante:JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
-  const win=window.open('','_blank');
-  if(!win){showToast('El navegador bloqueó la ventana de impresión','err');return;}
-  win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Planilla de búsqueda — Todo Tenis & Running</title><style>
-  body{font-family:Arial,sans-serif;margin:20px;color:#111;}h1{font-size:19px;margin:0 0 3px;}.sub{font-size:12px;color:#555;margin-bottom:12px;}
-  table{width:100%;border-collapse:collapse;font-size:12px;}th{background:#111;color:#fff;padding:6px 7px;text-align:left;}td{padding:6px 7px;border-bottom:1px solid #ccc;vertical-align:top;}
-  .c{width:24px;text-align:center;font-size:16px;}.q{width:40px;text-align:center;font-weight:700;font-size:14px;}.m{font-family:monospace;font-size:11px;width:110px;}.s{font-weight:700;width:120px;}.v{font-size:11px;color:#555;}
-  tr.ok td{color:#999;text-decoration:line-through;}.footer{margin-top:12px;font-size:11px;color:#888;}
-  @media print{body{margin:8px;}thead{display:table-header-group;}tr{page-break-inside:avoid;}}</style></head><body>
-  <h1>Planilla de búsqueda — Todo Tenis & Running</h1>
-  <div class="sub">${esc(depTxt)}${ordTxt?' · Orden: '+esc(ordTxt):''}${q?' · Búsqueda: «'+esc(q)+'»':''} · ${data.length} filas · ${uni} unidades · ${now}</div>
-  <table><thead><tr><th></th><th>Un.</th><th>SKU</th><th>Producto</th><th>Depósito</th><th>Sector</th></tr></thead><tbody>${filas}</tbody></table>
-  <div class="footer">Stock Scanner</div></body></html>`);
-  win.document.close();win.focus();setTimeout(()=>win.print(),500);
-};
-function exportPlanillaXLSX(){
-  const data=planillaFiltradas();
-  if(!data.length)return;
-  const rows=data.map(r=>({
-    'Unidades':r.unidades,'SKU':r.sku,'Título de la publicación':r.titulo,
-    'Variante':r.variante,'Depósito':r.deposito,'Sector':r.sector,'Juntado':r.checked?'Sí':'No'
-  }));
-  const wb=XLSX.utils.book_new();const ws=XLSX.utils.json_to_sheet(rows);
-  ws['!cols']=[{wch:9},{wch:20},{wch:45},{wch:30},{wch:22},{wch:18},{wch:9}];
-  XLSX.utils.book_append_sheet(wb,ws,'Ventas');
-  XLSX.writeFile(wb,`planilla_busqueda_${new Date().toISOString().slice(0,10)}.xlsx`);
-}
-
-function exportPlanillaCSV(){
-  const data=planillaFiltradas();
-  if(!data.length)return;
-  const rows=data.map(r=>({
-    'Unidades':r.unidades,'SKU':r.sku,'Título de la publicación':r.titulo,
-    'Variante':r.variante,'Depósito':r.deposito,'Sector':r.sector,'Juntado':r.checked?'Sí':'No'
-  }));
-  const h=Object.keys(rows[0]);
-  const csv=[h.join(','),...rows.map(r=>h.map(k=>`"${String(r[k]).replace(/"/g,'""')}"`).join(','))].join('\n');
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'}));
-  a.download=`planilla_busqueda_${new Date().toISOString().slice(0,10)}.csv`;a.click();
-  showToast('CSV descargado ✅ — subilo a Google Drive y abrilo con Google Sheets','ok');
-}
-
-function clearPlanilla(){
-  planillaData=[];
-  pfi.value='';
-  document.getElementById('planillaStatus').style.display='none';
-  const s=document.getElementById('planillaSearch');if(s)s.value='';
-  const df=document.getElementById('planillaDepFilter');if(df)df.value='';
-  const si=document.getElementById('planillaScanInput');if(si)si.value='';
-  renderPlanilla();
-  fbSavePlanilla();
-}
-
-// Escanear (cámara o pistola) para marcar como "ya juntado" un producto de la planilla,
-// sin tocar el stock. Verde + sonido si matchea una fila pendiente, rojo + sonido si no.
-window.planillaScanCode=async function(code){
-  code=(code||'').trim();
-  const si=document.getElementById('planillaScanInput');if(si)si.value='';
-  if(!code)return;
-  let entry=catalog[code];
-  if(!entry)entry=await lookupOdoo(code);
-  const can=entry?entry.canonical:null;
-  // Busca, entre las filas NO marcadas todavía, una cuyo SKU resuelva al mismo producto escaneado.
-  const match=planillaData.find(r=>{
-    if(r.checked)return false;
-    if(r.sku===code)return true;
-    if(!can)return false;
-    const rEntry=catalog[r.sku];
-    return rEntry&&rEntry.canonical===can;
-  });
-  if(match){
-    match.checked=true;
-    flashScr(true);playBeep(true);vibrateDevice(true);
-    showToast(`✅ Juntado: ${match.titulo||match.sku}`,'ok');
-    renderPlanilla();
-    fbSavePlanilla();
-  }else{
-    flashScr(false);playBeep(false);vibrateDevice(false);
-    const yaEstaba=entry&&planillaData.some(r=>r.checked&&(r.sku===code||catalog[r.sku]?.canonical===can));
-    showToast(yaEstaba?'Ese producto ya estaba marcado':'No está pendiente en esta planilla','err');
-  }
-};
-
-// Descuenta stock (registra una SALIDA) directo desde una fila de la planilla, sin tener
-// que ir a Escanear. Si el producto tiene stock en varios depósitos, prioriza el depósito
-// activo; si no, usa el primero donde haya stock.
-window.planillaMarcarJuntada=function(rowId){
-  const r=planillaData.find(x=>x.id===rowId);
-  if(!r)return;
-  r.checked=!r.checked;
-  renderPlanilla();
-  fbSavePlanilla();
-};
-window.planillaDescontarStock=function(rowId){
-  const r=planillaData.find(x=>x.id===rowId);
-  if(!r)return;
-  if(r.salidaHecha){showToast('Esa fila ya se descontó del stock','err');return;}
-  const entry=catalog[r.sku];
-  if(!entry){showToast('Producto no está en el catálogo','err');return;}
-  const key=entry.canonical;
-  const depId=(r.depIds||[]).includes(depActivo)?depActivo:(r.depIds||[])[0];
-  if(!depId){showToast('No hay stock de este producto para descontar','err');return;}
-  const curQ=getStockInDep(depId,key);
-  if(curQ<=0){showToast(`Sin stock en ${depositos[depId]?.nombre||depId}`,'err');return;}
-  const desc=Math.min(r.unidades||1,curQ);
-  if(!confirm(`¿Descontar ${desc} unidad(es) de "${entry.name}" del depósito ${depositos[depId]?.nombre||depId}?`))return;
-  planillaHacerSalida(key,entry,depId,desc,r);
-};
-async function planillaHacerSalida(key,entry,depId,desc,row){
-  const prevDep=depActivo;
-  depActivo=depId;
-  setStockVal(key,getStockVal(key)-desc);
-  fbAddMov(makeMov(key,entry,'salida',desc,'Salida desde Planilla de Búsqueda'));
-  await fbSaveStock(depId);
-  depActivo=prevDep;
-  updateHeader();renderStock();
-  pushStockToMeli(key,entry,depId);
-  row.checked=true;
-  row.salidaHecha=true;
-  flashScr(true);playBeep(true);vibrateDevice(true);
-  showToast(`📤 Salida registrada: ${desc} ud. de ${entry.name}`,'ok');
-  renderPlanilla();
-  fbSavePlanilla();
-}
-document.getElementById('planillaScanInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();planillaScanCode(e.target.value);}});
 
 // ── AUDITORÍA DE STOCK ──
 window.iniciarAuditoria=function(){
@@ -8236,6 +7784,7 @@ function startMensajeria(){
     msgActualizarBadge();msgRender();
   },err=>{console.error('todos',err);logError('mensajes-todos',err&&err.message);});
   msgIniciarAvisos();
+  iniciarPlanilla();
   msgRegistrarPush();
   msgIniciarLlamadas();
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
@@ -8249,6 +7798,16 @@ async function msgAvisoChat(otroUid,texto){
       setDoc(doc(db,'chats',chatId),{tipo:'dm',miembros:chatId.split('_'),ultimoMsg:texto,ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}},{merge:true})]);
     msgNotificarPush(chatId);
   }catch(e){console.error('aviso llamada',e);}
+}
+function iniciarPlanilla(){
+  if(!window.Planilla)return;
+  window.Planilla.iniciar({fb,usuario:()=>currentUser,nombre:getDisplayName,
+    depositos:()=>depositos,catalog:()=>catalog,depActivo:()=>depActivo,setDepActivo:v=>{depActivo=v;},
+    sectoresDB:()=>sectoresDB,sectorMapDB:()=>sectorMapDB,workerUrl:MELI_WORKER_URL,
+    showToast:(...a)=>showToast(...a),flashScr:(...a)=>flashScr(...a),playBeep:(...a)=>playBeep(...a),vibrateDevice:(...a)=>vibrateDevice(...a),
+    getStockInDep:(...a)=>getStockInDep(...a),lookupOdoo:(...a)=>lookupOdoo(...a),setStockVal:(...a)=>setStockVal(...a),getStockVal:(...a)=>getStockVal(...a),
+    fbAddMov:(...a)=>fbAddMov(...a),makeMov:(...a)=>makeMov(...a),fbSaveStock:(...a)=>fbSaveStock(...a),updateHeader:(...a)=>updateHeader(...a),
+    renderStock:(...a)=>renderStock(...a),pushStockToMeli:(...a)=>pushStockToMeli(...a)});
 }
 function msgIniciarAvisos(){
   if(!window.Avisos)return;

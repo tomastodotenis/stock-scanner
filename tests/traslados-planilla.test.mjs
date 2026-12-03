@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve, dirname } from 'node:path';
 import { abrirApp } from './harness.mjs';
+
+const raiz = resolve(dirname(new URL(import.meta.url).pathname), '..');
+const cargarPlanilla = async page => { await page.addScriptTag({ path: resolve(raiz, 'planilla.js') }); await page.evaluate(() => iniciarPlanilla()); };
 
 const ODOO = { '4066748509997': { name: 'Zapatilla Reebok Nanoflex', sku: 'RBK110S239231HP923111', barcode: '4066748509997', talle: '11' } };
 
 test('Traslados, Planilla y Mapa buscan en Odoo si el código no está en el catálogo', async () => {
   const { page, errores, cerrar } = await abrirApp({ productosOdoo: ODOO });
   try {
+    await cargarPlanilla(page);
     const r = await page.evaluate(async () => {
       const out = {};
       depositos = { dep_a: { nombre: 'Soler' } }; stockDB = { dep_a: { '4066748509997': 25 } };
@@ -18,8 +23,8 @@ test('Traslados, Planilla y Mapa buscan en Odoo si el código no está en el cat
       await processTScan('4066748509997'); out.traslado = traslado.productos.map(x => x.key + 'x' + x.qty);
       await processTScan('0000000'); out.traslado2 = traslado.productos.length;
       catalog = {};
-      planillaData = [{ id: 'p1', unidades: 1, sku: 'RBK110S239231HP923111', titulo: 'T', variante: '', deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['dep_a'], checked: false }];
-      await planillaScanCode('4066748509997'); out.planilla = planillaData[0].checked;
+      Planilla._test.data = [{ id: 'p1', unidades: 1, sku: 'RBK110S239231HP923111', titulo: 'T', variante: '', deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['dep_a'], checked: false }];
+      await planillaScanCode('4066748509997'); out.planilla = Planilla._test.data[0].checked;
       catalog = {}; let ir = null; window.mapaIrASector = id => { ir = id; };
       await mapaBuscarCodigoExacto('4066748509997'); out.mapa = ir;
       return out;
@@ -35,20 +40,21 @@ test('Traslados, Planilla y Mapa buscan en Odoo si el código no está en el cat
 test('Planilla: el botón Juntada solo marca la fila y NO toca el stock', async () => {
   const { page, errores, cerrar } = await abrirApp();
   try {
+    await cargarPlanilla(page);
     const r = await page.evaluate(() => {
       const out = {};
       stockDB = { dep_a: { K: 5 } };
-      planillaData = [
+      Planilla._test.data = [
         { id: 'p1', unidades: 1, sku: 'K', titulo: 'X', variante: '', deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['dep_a'], checked: false, salidaHecha: false },
         { id: 'p2', unidades: 1, sku: 'Y', titulo: 'Y', variante: '', deposito: '', sector: '', sinUbicar: true, depIds: [], checked: false, salidaHecha: false },
       ];
-      window.fbSavePlanilla = async () => { out.guardados = (out.guardados || 0) + 1; };
+      Planilla._test.guardarCon(async () => { out.guardados = (out.guardados || 0) + 1; });
       renderPlanilla();
       out.botones = document.querySelectorAll('#planillaTbl button[onclick^="planillaMarcarJuntada"]').length;
       out.sinBotonDescontar = document.querySelector('#planillaTbl [onclick*="planillaDescontarStock"]') === null;
       const antes = JSON.stringify(stockDB);
-      planillaMarcarJuntada('p1'); out.marcada = planillaData[0].checked; out.contador = document.getElementById('planillaJuntadas').textContent;
-      planillaMarcarJuntada('p1'); out.desmarcada = !planillaData[0].checked;
+      planillaMarcarJuntada('p1'); out.marcada = Planilla._test.data[0].checked; out.contador = document.getElementById('planillaJuntadas').textContent;
+      planillaMarcarJuntada('p1'); out.desmarcada = !Planilla._test.data[0].checked;
       out.stockIntacto = antes === JSON.stringify(stockDB);
       return out;
     });
