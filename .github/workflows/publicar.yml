@@ -43,7 +43,9 @@ jobs:
       - name: Armar carpeta a publicar (sin pruebas ni herramientas de desarrollo)
         run: |
           mkdir _site
-          rsync -a --exclude '_site' --exclude 'node_modules' --exclude 'tests' --exclude '.github' --exclude '.git' --exclude 'package.json' --exclude 'package-lock.json' --exclude 'README.md' --exclude '.gitignore' ./ _site/
+          rsync -a --exclude '_site' --exclude 'node_modules' --exclude 'tests' --exclude 'tools' --exclude '.github' --exclude '.git' --exclude 'package.json' --exclude 'package-lock.json' --exclude 'README.md' --exclude '.gitignore' ./ _site/
+      - name: Versionar los archivos .js (para que ningún aparato use una copia vieja guardada)
+        run: sed -i -E "s/(\.js\?v=)[0-9]+/\1${GITHUB_SHA::8}/g" _site/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
