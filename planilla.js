@@ -6,7 +6,7 @@
   let planillaData = [];
   let unsubPlanilla = null;
   let montado = false;
-  let fDia = 'todos', fEst = 'todos'; // filtros: día de despacho (todos/hoy/manana/despues/sin) y estado (todos/sinubicar/juntadas)
+  let fDia = 'todos', fTipo = 'todos', fEst = 'todos'; // filtros: día de despacho (todos/hoy/manana/despues/sin) y estado (todos/sinubicar/juntadas)
   const API = {};
   const L = n => (...a) => D[n](...a);
   const showToast = L('showToast'), flashScr = L('flashScr'), playBeep = L('playBeep'), vibrateDevice = L('vibrateDevice'),
@@ -229,13 +229,19 @@
     if(key(f)===key(Date.now()+864e5))return 'manana';
     return 'despues';
   }
+  // Tipo de envío, como en la pantalla "Envíos de hoy" de MeLi: colecta (cross_docking), flex (self_service) u otros (a acordar, etc.).
+  function tipoDe(r){
+    const t=r.despacho&&r.despacho.logistic_type;
+    return t==='cross_docking'?'colecta':t==='self_service'?'flex':'otros';
+  }
   const enDia=r=>fDia==='todos'||diaDe(r)===fDia;
+  const enTipo=r=>fTipo==='todos'||tipoDe(r)===fTipo;
   function planillaFiltradas(ignorarDep){
     const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');
     const depSel=ignorarDep?'':(document.getElementById('planillaDepFilter')?.value||'');
     return planillaOrdenar(planillaData.filter(r=>{
       if(depSel&&!(r.depIds||[]).includes(depSel))return false;
-      if(!enDia(r))return false;
+      if(!enDia(r)||!enTipo(r))return false;
       if(fEst==='sinubicar'&&!r.sinUbicar)return false;
       if(fEst==='juntadas'&&!r.checked)return false;
       if(!q)return true;
@@ -308,18 +314,24 @@
     const filtered=planillaFiltradas();
     const depSel=document.getElementById('planillaDepFilter')?.value||'';
   
-    const alcance=planillaData.filter(enDia); // los cuadritos cuentan lo del día elegido
+    const alcance=planillaData.filter(r=>enDia(r)&&enTipo(r)); // los cuadritos cuentan lo del día y tipo elegidos
     document.getElementById('planillaTotalUnid').textContent=alcance.reduce((s,r)=>s+r.unidades,0).toLocaleString('es-AR');
     document.getElementById('planillaTotalFilas').textContent=alcance.length;
     document.getElementById('planillaJuntadas').textContent=alcance.filter(r=>r.checked).length;
     // Chips de día de despacho (solo los que tienen algo) y cuadritos que marcan el filtro activo
-    const cuenta={todos:planillaData.length,hoy:0,manana:0,despues:0,sin:0};
-    planillaData.forEach(r=>{cuenta[diaDe(r)]++;});
     const nom={todos:'Todos',hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'};
+    const cuenta={todos:0,hoy:0,manana:0,despues:0,sin:0};
+    planillaData.filter(enTipo).forEach(r=>{cuenta.todos++;cuenta[diaDe(r)]++;});
+    const nomT={todos:'Todos los envíos',colecta:'🚚 Colecta',flex:'⚡ Flex',otros:'📦 Otros'};
+    const cuentaT={todos:0,colecta:0,flex:0,otros:0};
+    planillaData.filter(enDia).forEach(r=>{cuentaT.todos++;cuentaT[tipoDe(r)]++;});
     const dd=document.getElementById('planillaDias');
     if(dd){
       dd.style.display='flex';
-      dd.innerHTML=Object.keys(nom).filter(k=>k==='todos'||cuenta[k]>0||fDia===k).map(k=>`<button class="btn ${fDia===k?'btn-primary':'btn-ghost'} btn-sm" onclick="planillaFiltroDia('${k}')">${nom[k]} (${cuenta[k]})</button>`).join('');
+      const btn=(fn,k,act,txt,n)=>`<button class="btn ${act?'btn-primary':'btn-ghost'} btn-sm" onclick="${fn}('${k}')">${txt} (${n})</button>`;
+      dd.innerHTML=Object.keys(nom).filter(k=>k==='todos'||cuenta[k]>0||fDia===k).map(k=>btn('planillaFiltroDia',k,fDia===k,nom[k],cuenta[k])).join('')
+        +'<span style="flex-basis:100%;height:0;"></span>'
+        +Object.keys(nomT).filter(k=>k==='todos'||cuentaT[k]>0||fTipo===k).map(k=>btn('planillaFiltroTipo',k,fTipo===k,nomT[k],cuentaT[k])).join('');
     }
     [['planillaTileUnid','todos'],['planillaTileVentas','todos'],['planillaTileSin','sinubicar'],['planillaTileJunt','juntadas']].forEach(([id,e])=>{
       const el=document.getElementById(id); if(el)el.style.outline=(e!=='todos'&&fEst===e)?'2px solid var(--accent-text)':'';
@@ -372,7 +384,7 @@
     const depTxt=soloDep&&dep&&dep.value?dep.options[dep.selectedIndex].text:'Todos los depósitos';
     const ord=document.getElementById('planillaOrden');const ordTxt=ord&&ord.value?ord.options[ord.selectedIndex].text.replace('Orden: ',''):'';
     const q=(document.getElementById('planillaSearch')?.value||'').trim();
-    const filtTxt=[fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fEst==='sinubicar'?'Sin ubicar':fEst==='juntadas'?'Juntadas':''].filter(Boolean).join(' · ');
+    const filtTxt=[fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fTipo!=='todos'?({colecta:'Colecta',flex:'Flex',otros:'Otros envíos'}[fTipo]):'',fEst==='sinubicar'?'Sin ubicar':fEst==='juntadas'?'Juntadas':''].filter(Boolean).join(' · ');
     const uni=data.reduce((a,r)=>a+(Number(r.unidades)||0),0);
     const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}</td><td>${esc(r.titulo||'—')}${r.variante?`<div class="v">${esc(typeof r.variante==='string'?r.variante:JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
     const win=window.open('','_blank');
@@ -502,7 +514,8 @@
   document.getElementById('planillaScanInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();planillaScanCode(e.target.value);}});
   
   
-    window.planillaFiltroDia = k => { fDia = k; fEst = 'todos'; renderPlanilla(); };
+    window.planillaFiltroDia = k => { fDia = k; renderPlanilla(); };
+    window.planillaFiltroTipo = k => { fTipo = k; renderPlanilla(); };
     window.planillaFiltroEstado = e => { fEst = (e === 'todos' || fEst === e) ? 'todos' : e; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = renderPlanilla;
