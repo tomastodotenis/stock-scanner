@@ -14,6 +14,7 @@ test('Aparato compartido: la llave y los botones cambian quién usa la app, y lo
       localStorage.setItem('ss_displayName', 'Cuenta Depósito');
       empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' }, e2: { id: 'e2', nombre: 'Luis', codigo: '222' } };
       iniciarOperador();
+      out.pub = []; Operador.iniciar({ empleados: () => empleados, toast() {}, esc: x => x, esAdmin: () => isAdmin, refrescar: updateDisplayName, publicar: n => out.pub.push(n) });
       out.noCompartido = Operador.intentar('111') === false && getDisplayName() === 'Cuenta Depósito';
       isAdmin = true; Operador.setCompartido(true);
       out.botones = document.querySelectorAll('#opModal [data-op]').length;
@@ -24,9 +25,12 @@ test('Aparato compartido: la llave y los botones cambian quién usa la app, y lo
       document.querySelector('#opModal [data-op="Ana"]').click(); out.nombreBoton = getDisplayName();
       out.mov = makeMov('K', { name: 'X', sku: 'K' }, 'salida', 1, 'prueba').usuario;
       Operador.alCerrarSesion(); out.trasSalir = getDisplayName();
+      out.pubAntes = out.pub.slice();
       Operador.setCompartido(false); out.fin = getDisplayName(); out.llaveApagada = Operador.intentar('111') === false;
       return out;
     });
+    assert.deepEqual(r.pubAntes, ['Luis', 'Ana', null], 'publica quién usa el aparato y al salir lo borra');
+    assert.equal(r.pub[r.pub.length - 1], null);
     assert.ok(r.noCompartido, 'sin modo compartido la llave no hace nada');
     assert.equal(r.botones, 2); assert.ok(r.dejar);
     assert.ok(r.llaveMala); assert.ok(r.llave);

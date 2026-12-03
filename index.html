@@ -20,7 +20,7 @@
   <script src="planilla.js?v=1" defer></script>
   <script src="deposito.js?v=1" defer></script>
   <script src="operador.js?v=1" defer></script>
-  <script src="llamadas.js?v=5" defer></script>
+  <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -1567,7 +1567,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120163';
+const APP_BUILD = '2026120166';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -6833,7 +6833,7 @@ function msgNoLeido(chat){
   return msgTsMs(chat.ultimoAt)>msgTsMs((chat.leido||{})[yo]);
 }
 function msgEnLinea(uid){const ls=presenceByUid[uid];return !!ls&&(Date.now()-ls)<PRESENCE_STALE_MS;}
-function msgNombre(uid){const u=usuariosDB[uid];return (u&&(u.nombre||(u.email||'').split('@')[0]))||'Usuario';}
+function msgNombre(uid){const u=usuariosDB[uid];return (u&&(u.operador||u.nombre||(u.email||'').split('@')[0]))||'Usuario';}
 function msgViendo(chatId){return chatAbierto===chatId&&!document.hidden&&!!document.getElementById('page-mensajes')?.classList.contains('active');}
 function msgCuando(t){
   const ms=msgTsMs(t);if(!ms)return '';
@@ -7367,7 +7367,8 @@ async function msgAvisoChat(otroUid,texto){
 }
 function iniciarOperador(){
   if(!window.Operador)return;
-  window.Operador.iniciar({empleados:()=>empleados,toast:(...a)=>showToast(...a),esc:escHtml,esAdmin:()=>isAdmin,refrescar:updateDisplayName,beep:(...a)=>playBeep(...a)});
+  window.Operador.iniciar({empleados:()=>empleados,toast:(...a)=>showToast(...a),esc:escHtml,esAdmin:()=>isAdmin,refrescar:updateDisplayName,beep:(...a)=>playBeep(...a),
+    publicar:n=>{if(!currentUser)return;const{db,doc,setDoc}=fb();setDoc(doc(db,'perfiles',currentUser.uid),{operador:n||null},{merge:true}).catch(e=>console.error('operador',e));}});
   window.Operador.alIniciarSesion();
 }
 function iniciarDeposito(){

@@ -51,6 +51,18 @@
     };
     ring = setInterval(tocar, tipo === 'entrante' ? 3200 : 4000);
     tocar();
+    // Si el navegador no deja sonar (nadie tocó la pantalla desde que se abrió la app), se ofrece un botón para destrabarlo.
+    if (tipo === 'entrante') setTimeout(() => {
+      try {
+        const c = H.ctx();
+        if (!ring || !ui || !c || c.state === 'running' || document.getElementById('llamadaSonido')) return;
+        const b = document.createElement('button');
+        b.id = 'llamadaSonido'; b.textContent = '🔈 Tocá para activar el sonido';
+        b.style.cssText = 'border:2px solid #fff;border-radius:999px;padding:12px 18px;font-weight:700;color:#fff;background:#d97706;cursor:pointer;margin-top:8px;';
+        b.onclick = () => { try { const x = H.ctx(); if (x && x.resume) x.resume().then(() => tocar()).catch(() => {}); } catch (e) {} b.remove(); };
+        ui.appendChild(b);
+      } catch (e) {}
+    }, 700);
   }
 
   // ── Pantalla de llamada ──

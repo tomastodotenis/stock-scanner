@@ -15,10 +15,13 @@
   const porCodigo = c => lista().find(e => String(e.codigo).trim() === String(c || '').trim()) || null;
 
   function elegir(nombre) {
-    set(K_OP, nombre); H.refrescar(); cerrar();
+    set(K_OP, nombre); H.refrescar(); publicar(nombre); cerrar();
     H.toast('👤 Ahora está usando la app: ' + nombre, 'ok');
   }
   // La app llama a esto con cada código escaneado: si es una llave, cambia de persona y devuelve true.
+  // Avisa en la nube quién está usando este aparato, para que en Mensajes y Llamadas figure con SU nombre
+  // (las llamadas y chats siguen yendo a la cuenta del aparato, pero se ve a quién se está llamando).
+  function publicar(nombre) { try { if (H.publicar) H.publicar(nombre || null); } catch (e) {} }
   function intentar(code) {
     if (!H || !compartido()) return false;
     const e = porCodigo(code); if (!e) return false;
@@ -36,33 +39,25 @@
     const btns = lista().map(e => `<button class="btn ${e.nombre === act ? 'btn-primary' : 'btn-ghost'}" data-op="${H.esc(e.nombre)}" style="justify-content:center;padding:14px 10px;font-size:1rem;">👤 ${H.esc(e.nombre)}</button>`).join('')
       || '<div style="color:var(--muted);font-size:.8rem;text-align:center;">Todavía no hay empleados cargados (se cargan en la pestaña Empleados).</div>';
     modal.innerHTML = `<div class="profile-card"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">¿Quién está usando la app?</h2>
-      <input type="text" id="opCodigo" class="inp" placeholder="Escaneá tu llave" autocomplete="off" inputmode="none" />
       <div style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;">${btns}</div>
       ${act ? '<button class="btn btn-ghost btn-sm" id="opCerrar" style="justify-content:center;">Cerrar</button>' : ''}
       ${admin ? '<button class="btn btn-ghost btn-sm" id="opDejar" style="justify-content:center;font-size:.72rem;color:var(--muted);">Dejar de compartir este aparato (admin)</button>' : ''}</div>`;
     modal.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => elegir(b.dataset.op)));
-    const inp = modal.querySelector('#opCodigo');
-    inp.addEventListener('keydown', ev => {
-      if (ev.key !== 'Enter') return; ev.preventDefault();
-      const e = porCodigo(inp.value);
-      if (e) elegir(e.nombre); else { H.toast('Esa llave no está registrada', 'err'); inp.value = ''; }
-    });
     const c = modal.querySelector('#opCerrar'); if (c) c.addEventListener('click', cerrar);
     const d = modal.querySelector('#opDejar'); if (d) d.addEventListener('click', () => { if (confirm('¿Dejar de compartir este aparato? Volverá a usarse con el nombre de la cuenta.')) setCompartido(false); });
-    setTimeout(() => { try { inp.focus(); } catch (e) {} }, 50);
   }
   function abrir() { if (!H) return; armar(); pintar(); modal.classList.add('show'); }
   function cerrar() { if (modal) modal.classList.remove('show'); }
   function setCompartido(on) {
     set(K_COMP, on ? '1' : null);
-    if (!on) set(K_OP, null);
+    if (!on) { set(K_OP, null); publicar(null); }
     cerrar(); H.refrescar();
     H.toast(on ? 'Este aparato ahora es compartido: cada persona se identifica con su llave' : 'Este aparato ya no es compartido', 'ok');
     if (on) abrir();
   }
   // Al iniciar sesión en un aparato compartido sin persona elegida, se pregunta quién es.
-  function alIniciarSesion() { if (H && compartido() && !actual()) abrir(); }
-  function alCerrarSesion() { set(K_OP, null); }
+  function alIniciarSesion() { if (!H || !compartido()) return; if (actual()) publicar(actual()); else abrir(); }
+  function alCerrarSesion() { set(K_OP, null); if (H) publicar(null); }
 
   window.Operador = { iniciar(h) { H = h; }, compartido, actual, intentar, abrir, cerrar, setCompartido, alIniciarSesion, alCerrarSesion, _test: { porCodigo } };
 })();
