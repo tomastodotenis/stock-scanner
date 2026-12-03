@@ -20,6 +20,7 @@
   <script src="planilla.js?v=1" defer></script>
   <script src="deposito.js?v=1" defer></script>
   <script src="operador.js?v=1" defer></script>
+  <script src="menu.js?v=1" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=1"></script>
@@ -1212,20 +1213,21 @@
       <div class="ist" id="planillaStatus"></div>
 
       <!-- Stats -->
+      <div id="planillaDias" style="display:none;gap:6px;flex-wrap:wrap;"></div>
       <div style="display:none;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;" id="planillaStats">
-        <div class="card" style="padding:10px;text-align:center;">
+        <div class="card" id="planillaTileUnid" onclick="planillaFiltroEstado('todos')" style="padding:10px;text-align:center;cursor:pointer;">
           <div style="font-size:1.3rem;font-weight:700;color:var(--accent-text);" id="planillaTotalUnid">0</div>
           <div style="font-size:.68rem;color:var(--muted);">Unidades</div>
         </div>
-        <div class="card" style="padding:10px;text-align:center;">
+        <div class="card" id="planillaTileVentas" onclick="planillaFiltroEstado('todos')" style="padding:10px;text-align:center;cursor:pointer;">
           <div style="font-size:1.3rem;font-weight:700;color:var(--accent-text);" id="planillaTotalFilas">0</div>
           <div style="font-size:.68rem;color:var(--muted);">Ventas</div>
         </div>
-        <div class="card" style="padding:10px;text-align:center;">
+        <div class="card" id="planillaTileSin" onclick="planillaFiltroEstado('sinubicar')" style="padding:10px;text-align:center;cursor:pointer;">
           <div style="font-size:1.3rem;font-weight:700;color:var(--danger);" id="planillaSinUbicar">0</div>
           <div style="font-size:.68rem;color:var(--muted);" id="planillaSinUbicarLabel">Sin ubicar</div>
         </div>
-        <div class="card" style="padding:10px;text-align:center;">
+        <div class="card" id="planillaTileJunt" onclick="planillaFiltroEstado('juntadas')" style="padding:10px;text-align:center;cursor:pointer;">
           <div style="font-size:1.3rem;font-weight:700;color:var(--ok-text);" id="planillaJuntadas">0</div>
           <div style="font-size:.68rem;color:var(--muted);">Juntadas</div>
         </div>
@@ -1479,6 +1481,7 @@
     <div id="profCompBox" style="display:none;border-top:1px solid var(--border);padding-top:10px;">
       <button class="btn btn-ghost btn-sm" onclick="closeProfile();Operador.setCompartido(true)" style="width:100%;justify-content:center;">👥 Usar este aparato entre varias personas</button>
       <div style="font-size:.7rem;color:var(--muted);margin-top:4px;">Una sola cuenta; cada persona se identifica con su llave o con un botón.</div>
+      <button class="btn btn-ghost btn-sm" onclick="closeProfile();Menu.configurar()" style="width:100%;justify-content:center;margin-top:8px;">🧭 Qué pestañas ve este aparato</button>
     </div>
     <div style="display:flex;gap:8px;">
       <button class="btn btn-primary btn-sm" onclick="saveProfile()" style="flex:1;justify-content:center;">Guardar</button>
@@ -1567,7 +1570,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120166';
+const APP_BUILD = '2026120170';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2242,11 +2245,13 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>swit
 // Con la ruedita del mouse también se desplazan las pestañas cuando no entran (pantallas angostas)
 document.querySelector('.tabs')?.addEventListener('wheel',e=>{const el=e.currentTarget;if(el.scrollWidth>el.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){el.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
 window.switchTab=function(name){
+  if(window.Menu&&!window.Menu.puede(name)){showToast('Esa pestaña no está habilitada en este aparato','err');return;}
   if(name==='empleados'&&!isAdmin){showToast('Solo el administrador puede ver Empleados','err');return;}
   if(name==='auditoria'&&!isAdmin){showToast('Solo el administrador puede ver Auditoría','err');return;}
   if(name==='meli'&&!isAdmin){showToast('Solo el administrador puede ver esto','err');return;}
   if(name==='deposito'&&!isAdmin){showToast('Solo el administrador puede ver esto','err');return;}
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  if(window.Menu)window.Menu.alCambiarTab(name);
   try{ // en celular, que la pestaña elegida quede a la vista dentro de la barra (sin mover la página)
     const ta=document.querySelector('.tab.active'), bar=ta&&ta.parentElement;
     if(bar&&bar.scrollWidth>bar.clientWidth){const l=ta.offsetLeft-bar.offsetLeft, r=l+ta.offsetWidth;
@@ -4793,7 +4798,7 @@ window.pinPress = function(key){
   if(pinBuffer.length===4){
     setTimeout(()=>{
       if(pinBuffer===ADMIN_PIN){
-        isAdmin=true;msgDiagVisible();
+        isAdmin=true;msgDiagVisible();if(window.Menu)window.Menu.aplicar();
         document.getElementById('adminModal').classList.remove('show');
         document.getElementById('adminBadge').style.display='block';
         document.getElementById('tabEmpleados').style.display='flex';
@@ -5221,7 +5226,7 @@ window.requireAdmin = function(fn){
 };
 
 window.salirAdmin = function(){
-  isAdmin=false;msgDiagVisible();
+  isAdmin=false;msgDiagVisible();if(window.Menu)window.Menu.aplicar();
   // Hide admin-only tabs immediately
   ['tabAlertas','tabEmpleados','tabAuditoria','tabMeli','tabDeposito'].forEach(id=>{
     const el=document.getElementById(id);
@@ -7351,6 +7356,7 @@ function startMensajeria(){
   iniciarPlanilla();
   iniciarDeposito();
   iniciarOperador();
+  iniciarMenu();
   msgRegistrarPush();
   msgIniciarLlamadas();
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
@@ -7364,6 +7370,9 @@ async function msgAvisoChat(otroUid,texto){
       setDoc(doc(db,'chats',chatId),{tipo:'dm',miembros:chatId.split('_'),ultimoMsg:texto,ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}},{merge:true})]);
     msgNotificarPush(chatId);
   }catch(e){console.error('aviso llamada',e);}
+}
+function iniciarMenu(){
+  if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a)});
 }
 function iniciarOperador(){
   if(!window.Operador)return;

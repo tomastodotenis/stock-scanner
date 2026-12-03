@@ -6,6 +6,7 @@
   let planillaData = [];
   let unsubPlanilla = null;
   let montado = false;
+  let fDia = 'todos', fEst = 'todos'; // filtros: día de despacho (todos/hoy/manana/despues/sin) y estado (todos/sinubicar/juntadas)
   const API = {};
   const L = n => (...a) => D[n](...a);
   const showToast = L('showToast'), flashScr = L('flashScr'), playBeep = L('playBeep'), vibrateDevice = L('vibrateDevice'),
@@ -219,11 +220,24 @@
     }[o];
     return k?arr.slice().sort(k):arr;
   }
+  // Cuándo hay que despacharla: 'hoy' incluye lo demorado (hay que sacarlo hoy a más tardar).
+  function diaDe(r){
+    const d=r.despacho; if(!d||!d.expected_date)return 'sin';
+    const tz={timeZone:'America/Argentina/Buenos_Aires'}, key=x=>new Date(x).toLocaleDateString('en-CA',tz);
+    const f=new Date(d.expected_date).getTime();
+    if(f<Date.now()||d.sla_status==='delayed'||key(f)===key(Date.now()))return 'hoy';
+    if(key(f)===key(Date.now()+864e5))return 'manana';
+    return 'despues';
+  }
+  const enDia=r=>fDia==='todos'||diaDe(r)===fDia;
   function planillaFiltradas(ignorarDep){
     const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');
     const depSel=ignorarDep?'':(document.getElementById('planillaDepFilter')?.value||'');
     return planillaOrdenar(planillaData.filter(r=>{
       if(depSel&&!(r.depIds||[]).includes(depSel))return false;
+      if(!enDia(r))return false;
+      if(fEst==='sinubicar'&&!r.sinUbicar)return false;
+      if(fEst==='juntadas'&&!r.checked)return false;
       if(!q)return true;
       return normPlanilla(r.sku).includes(q)||normPlanilla(r.titulo).includes(q)||normPlanilla(r.variante).includes(q);
     }));
@@ -287,15 +301,29 @@
     document.getElementById('planillaActions').style.display=hasData?'flex':'none';
     document.getElementById('planillaTbl').style.display=hasData?'block':'none';
     document.getElementById('planillaEmpty').style.display=hasData?'none':'block';
+    const dd0=document.getElementById('planillaDias');if(dd0&&!hasData)dd0.style.display='none';
     if(!hasData)return;
   
     planillaPoblarDepFiltro();
     const filtered=planillaFiltradas();
     const depSel=document.getElementById('planillaDepFilter')?.value||'';
   
-    document.getElementById('planillaTotalUnid').textContent=planillaData.reduce((s,r)=>s+r.unidades,0).toLocaleString('es-AR');
-    document.getElementById('planillaTotalFilas').textContent=planillaData.length;
-    document.getElementById('planillaJuntadas').textContent=planillaData.filter(r=>r.checked).length;
+    const alcance=planillaData.filter(enDia); // los cuadritos cuentan lo del día elegido
+    document.getElementById('planillaTotalUnid').textContent=alcance.reduce((s,r)=>s+r.unidades,0).toLocaleString('es-AR');
+    document.getElementById('planillaTotalFilas').textContent=alcance.length;
+    document.getElementById('planillaJuntadas').textContent=alcance.filter(r=>r.checked).length;
+    // Chips de día de despacho (solo los que tienen algo) y cuadritos que marcan el filtro activo
+    const cuenta={todos:planillaData.length,hoy:0,manana:0,despues:0,sin:0};
+    planillaData.forEach(r=>{cuenta[diaDe(r)]++;});
+    const nom={todos:'Todos',hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'};
+    const dd=document.getElementById('planillaDias');
+    if(dd){
+      dd.style.display='flex';
+      dd.innerHTML=Object.keys(nom).filter(k=>k==='todos'||cuenta[k]>0||fDia===k).map(k=>`<button class="btn ${fDia===k?'btn-primary':'btn-ghost'} btn-sm" onclick="planillaFiltroDia('${k}')">${nom[k]} (${cuenta[k]})</button>`).join('');
+    }
+    [['planillaTileUnid','todos'],['planillaTileVentas','todos'],['planillaTileSin','sinubicar'],['planillaTileJunt','juntadas']].forEach(([id,e])=>{
+      const el=document.getElementById(id); if(el)el.style.outline=(e!=='todos'&&fEst===e)?'2px solid var(--accent-text)':'';
+    });
   
     // El 3er cuadrito muestra "Sin ubicar" normalmente, pero si hay un depósito
     // elegido pasa a mostrar cuánto falta juntar (unidades pendientes) en ESE
@@ -304,12 +332,12 @@
     const sinUbicarLabel=document.getElementById('planillaSinUbicarLabel');
     if(depSel){
       const depNombre=D.depositos()[depSel]?.nombre||depSel;
-      const aBuscar=planillaData.filter(r=>!r.checked&&(r.depIds||[]).includes(depSel)).reduce((s,r)=>s+r.unidades,0);
+      const aBuscar=alcance.filter(r=>!r.checked&&(r.depIds||[]).includes(depSel)).reduce((s,r)=>s+r.unidades,0);
       sinUbicarTile.textContent=aBuscar.toLocaleString('es-AR');
       sinUbicarTile.style.color='var(--accent-text)';
       sinUbicarLabel.textContent=`A buscar en ${depNombre}`;
     }else{
-      sinUbicarTile.textContent=planillaData.filter(r=>r.sinUbicar).length;
+      sinUbicarTile.textContent=alcance.filter(r=>r.sinUbicar).length;
       sinUbicarTile.style.color='var(--danger)';
       sinUbicarLabel.textContent='Sin ubicar';
     }
@@ -344,6 +372,7 @@
     const depTxt=soloDep&&dep&&dep.value?dep.options[dep.selectedIndex].text:'Todos los depósitos';
     const ord=document.getElementById('planillaOrden');const ordTxt=ord&&ord.value?ord.options[ord.selectedIndex].text.replace('Orden: ',''):'';
     const q=(document.getElementById('planillaSearch')?.value||'').trim();
+    const filtTxt=[fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fEst==='sinubicar'?'Sin ubicar':fEst==='juntadas'?'Juntadas':''].filter(Boolean).join(' · ');
     const uni=data.reduce((a,r)=>a+(Number(r.unidades)||0),0);
     const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}</td><td>${esc(r.titulo||'—')}${r.variante?`<div class="v">${esc(typeof r.variante==='string'?r.variante:JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
     const win=window.open('','_blank');
@@ -355,7 +384,7 @@
     tr.ok td{color:#999;text-decoration:line-through;}.footer{margin-top:12px;font-size:11px;color:#888;}
     @media print{body{margin:8px;}thead{display:table-header-group;}tr{page-break-inside:avoid;}}</style></head><body>
     <h1>Planilla de búsqueda — Todo Tenis & Running</h1>
-    <div class="sub">${esc(depTxt)}${ordTxt?' · Orden: '+esc(ordTxt):''}${q?' · Búsqueda: «'+esc(q)+'»':''} · ${data.length} filas · ${uni} unidades · ${now}</div>
+    <div class="sub">${esc(depTxt)}${ordTxt?' · Orden: '+esc(ordTxt):''}${filtTxt?' · '+esc(filtTxt):''}${q?' · Búsqueda: «'+esc(q)+'»':''} · ${data.length} filas · ${uni} unidades · ${now}</div>
     <table><thead><tr><th></th><th>Un.</th><th>SKU</th><th>Producto</th><th>Depósito</th><th>Sector</th></tr></thead><tbody>${filas}</tbody></table>
     <div class="footer">Stock Scanner</div></body></html>`);
     win.document.close();win.focus();setTimeout(()=>win.print(),500);
@@ -473,6 +502,8 @@
   document.getElementById('planillaScanInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();planillaScanCode(e.target.value);}});
   
   
+    window.planillaFiltroDia = k => { fDia = k; fEst = 'todos'; renderPlanilla(); };
+    window.planillaFiltroEstado = e => { fEst = (e === 'todos' || fEst === e) ? 'todos' : e; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = renderPlanilla;
     API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar;
