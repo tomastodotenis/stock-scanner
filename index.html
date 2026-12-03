@@ -15,6 +15,8 @@
   <link rel="icon" type="image/png" href="favicon.png" />
   <link rel="apple-touch-icon" href="favicon.png" />
   <script src="llamadas.js?v=4" defer></script>
+  <script src="salud.js?v=1" defer></script>
+  <script src="entorno.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
   <script type="module">
@@ -22,14 +24,15 @@
     import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
     import { getFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
     import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
-    const app = initializeApp({
+    const CONFIG_REAL = {
       apiKey: "AIzaSyC4rhZK1tuhJChMrChr01ukMeGs6tM3x_8",
       authDomain: "stock-scanner-d7c67.firebaseapp.com",
       projectId: "stock-scanner-d7c67",
       storageBucket: "stock-scanner-d7c67.firebasestorage.app",
       messagingSenderId: "267705854754",
       appId: "1:267705854754:web:15c9408a27846e3954137b"
-    });
+    };
+    const app = initializeApp(window.ENTORNO_PRUEBA ? window.FIREBASE_PRUEBA : CONFIG_REAL);
     window._fb = { auth: getAuth(app), db: getFirestore(app), signInWithEmailAndPassword, signOut, onAuthStateChanged, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove, getToken, isSupported, getMessaging: () => getMessaging(app) };
   </script>
   <style>
@@ -485,6 +488,16 @@
             <button class="btn btn-ghost btn-sm" onclick="catCargarRecuperados()">♻️ Cargar productos recuperados</button>
           </div>
           <div id="catBkList" style="font-size:.78rem;color:var(--muted);">Cargando copias...</div>
+        </div>
+      </div>
+
+      <!-- Salud del sistema (solo admin) -->
+      <div id="saludBloque" style="display:none;">
+        <div class="slabel">Salud del sistema</div>
+        <div class="card" style="padding:13px;">
+          <div style="font-size:.76rem;color:var(--muted);line-height:1.5;margin-bottom:9px;">Revisa la sincronización con Odoo, las copias de seguridad, los avisos y los errores registrados.</div>
+          <button class="btn btn-ghost btn-sm" onclick="saludRevisar()">🩺 Revisar ahora</button>
+          <div id="saludResultado" style="font-size:.78rem;margin-top:9px;"></div>
         </div>
       </div>
 
@@ -1544,7 +1557,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120155';
+const APP_BUILD = '2026120157';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -5266,7 +5279,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5694,7 +5707,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -8315,6 +8328,11 @@ window.msgProbarAviso=async function(){
     try{if(navigator.setAppBadge){navigator.setAppBadge(1);setTimeout(msgActualizarBadge,8000);}}catch(e){}
   }catch(e){showToast('No se pudo mostrar el aviso de prueba','err');}
 };
+window.saludRevisar=function(){
+  if(!window.Salud){showToast('Falta cargar salud.js','err');return;}
+  window.Salud.iniciar({fb,depositos:()=>Object.keys(depositos||{})});
+  window.Salud.mostrar(document.getElementById('saludResultado'));
+};
 function msgIniciarLlamadas(){
   if(!window.Llamadas||!currentUser)return;
   window.Llamadas.iniciar({fb,uid:msgMiUid,nombre:msgNombre,toast:showToast,ctx:ensureAudioCtx,aviso:msgAvisoChat});
@@ -8490,6 +8508,7 @@ const PUSH_VAPID_KEY='BIdhN4hfAnNiFTnEtG0YEIYoDptppnKueQJRO10jW8eksVB5tnISy-jZa-
 async function msgRegistrarPush(){
   try{
     if(!currentUser||!('Notification' in window)||Notification.permission!=='granted'||!('serviceWorker' in navigator))return false;
+    if(window.ENTORNO_PRUEBA)return false; // los avisos del entorno de prueba no se registran
     if(!PUSH_VAPID_KEY||PUSH_VAPID_KEY.startsWith('__'))return false;
     const f=fb();
     if(!(await f.isSupported()))return false;

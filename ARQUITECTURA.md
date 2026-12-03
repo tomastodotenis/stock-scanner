@@ -1,0 +1,27 @@
+# Arquitectura de Stock Scanner
+
+App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore + Auth + avisos), publicada con GitHub Pages. Servidores propios en Cloudflare Workers: `meli-proxy` (Mercado Libre) y `odoo-proxy` (Odoo).
+
+## Cómo está armada hoy
+- `index.html`: la app principal (pantallas, lógica y estilos). Es lo que se está sacando de a partes.
+- **Módulos aislados** (cada uno en su archivo, sin variables globales de la app; reciben lo que necesitan desde `index.html`):
+  - `deposito-drive.js`: fotos de publicaciones desde Google Drive.
+  - `llamadas.js`: llamadas de voz uno a uno (WebRTC; la señal viaja por Firestore, colección `llamadas`).
+  - `salud.js`: panel de salud del sistema (solo admin).
+  - `entorno.js`: entorno de prueba (otra base de datos, sin envíos a Mercado Libre).
+- `firebase-messaging-sw.js`: avisos con la app cerrada y número en el ícono.
+- `tools/`: backups y restauración de Firestore (no se publican).
+- `tests/`: pruebas automáticas. Corren solas antes de publicar; si falla una, la versión publicada no cambia.
+
+## Reglas para sumar algo nuevo
+1. Si es una función nueva y grande, va en un archivo propio con `window.Modulo = {...}` y recibe sus dependencias con `iniciar({...})`, como `llamadas.js`. No lo agregues dentro de `index.html`.
+2. Cada módulo nuevo lleva su prueba en `tests/` y no usa variables globales de la app.
+3. Cualquier cosa que escriba en Mercado Libre pasa por `meli-proxy` (en el entorno de prueba queda bloqueada).
+4. Cambió la forma de guardar algo en Firestore: avisar en este archivo y revisar `firestore.rules` y los backups.
+5. Antes de subir: `npm run revisar` (revisión + pruebas).
+
+## Colecciones de Firestore (resumen)
+`stock/{dep}` stock por depósito · `movimientos` historial · `catalogo_chunks` y `config/catalogo_meta` catálogo propio · `catalogo_bk` copias · `config/*` configuraciones (planilla, MeLi, depósitos, sectores, mapas, backups, driveFotos…) · `chats` y `chats/{id}/mensajes` mensajes · `llamadas` señales de llamadas (temporales) · `perfiles` usuarios y avisos · `errores` errores registrados.
+
+## Próximos pasos del plan
+Sacar de `index.html`, de a un módulo por vez y con sus pruebas: Mensajes, Planilla, Depósito, Odoo, MeLi, Escáner. Cuando la mitad esté afuera, pasar a Vite + TypeScript.
