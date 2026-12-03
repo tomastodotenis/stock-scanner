@@ -10,10 +10,12 @@
       if(t!=='claro'&&t!=='oscuro'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'claro':'oscuro';}
       document.documentElement.setAttribute('data-theme',t);})();
   </script>
-  <title>Stock Scanner</title>
+  <title>Tomidoo - Todo Tenis &amp; Running</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" href="favicon.png" />
-  <link rel="apple-touch-icon" href="favicon.png" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="application-name" content="Tomidoo" />
+  <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=1" defer></script>
   <script src="deposito.js?v=1" defer></script>
@@ -1560,7 +1562,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120160';
+const APP_BUILD = '2026120161';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
