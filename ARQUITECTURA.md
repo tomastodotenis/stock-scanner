@@ -7,6 +7,7 @@ App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore
 - **Módulos aislados** (cada uno en su archivo, sin variables globales de la app; reciben lo que necesitan desde `index.html`):
   - `deposito-drive.js`: fotos de publicaciones desde Google Drive.
   - `llamadas.js`: llamadas de voz uno a uno (WebRTC; la señal viaja por Firestore, colección `llamadas`).
+  - `avisos.js`: sonido de mensajes, permiso y registro de avisos (push), globito con número y "Revisar avisos".
   - `salud.js`: panel de salud del sistema (solo admin).
   - `entorno.js`: entorno de prueba (otra base de datos, sin envíos a Mercado Libre).
 - `firebase-messaging-sw.js`: avisos con la app cerrada y número en el ícono.
