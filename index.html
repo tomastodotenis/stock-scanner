@@ -256,6 +256,7 @@
     .rqty{min-width:44px;font-size:.95rem;}
     .rqty::before{content:"✓ ";font-weight:800;}
     .rqty.zero::before{content:"✕ ";}
+    #planillaList .rqty::before{content:none;} /* en Planilla el ✓ confundía: parecía "ya juntado" */
     .alert-badge::before{content:"▲";font-size:.6rem;}
     .stbl-row{min-height:48px;}
     .stk{grid-template-columns:minmax(0,1fr) 128px 56px 84px 124px;column-gap:8px;}
@@ -1555,7 +1556,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120175';
+const APP_BUILD = '2026120176';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
