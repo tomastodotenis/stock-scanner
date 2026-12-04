@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=2" defer></script>
+  <script src="planilla.js?v=4" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="operador.js?v=2" defer></script>
   <script src="menu.js?v=2" defer></script>
@@ -1214,23 +1214,8 @@
 
       <!-- Stats -->
       <div id="planillaDias" style="display:none;gap:6px;flex-wrap:wrap;"></div>
-      <div style="display:none;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;" id="planillaStats">
-        <div class="card" id="planillaTileUnid" onclick="planillaFiltroEstado('todos')" style="padding:10px;text-align:center;cursor:pointer;">
-          <div style="font-size:1.3rem;font-weight:700;color:var(--accent-text);" id="planillaTotalUnid">0</div>
-          <div style="font-size:.68rem;color:var(--muted);">Unidades</div>
-        </div>
-        <div class="card" id="planillaTileVentas" onclick="planillaFiltroEstado('todos')" style="padding:10px;text-align:center;cursor:pointer;">
-          <div style="font-size:1.3rem;font-weight:700;color:var(--accent-text);" id="planillaTotalFilas">0</div>
-          <div style="font-size:.68rem;color:var(--muted);">Ventas</div>
-        </div>
-        <div class="card" id="planillaTileSin" onclick="planillaFiltroEstado('sinubicar')" style="padding:10px;text-align:center;cursor:pointer;">
-          <div style="font-size:1.3rem;font-weight:700;color:var(--danger);" id="planillaSinUbicar">0</div>
-          <div style="font-size:.68rem;color:var(--muted);" id="planillaSinUbicarLabel">Sin ubicar</div>
-        </div>
-        <div class="card" id="planillaTileJunt" onclick="planillaFiltroEstado('juntadas')" style="padding:10px;text-align:center;cursor:pointer;">
-          <div style="font-size:1.3rem;font-weight:700;color:var(--ok-text);" id="planillaJuntadas">0</div>
-          <div style="font-size:.68rem;color:var(--muted);">Juntadas</div>
-        </div>
+      <div style="display:none;font-size:.82rem;color:var(--muted);" id="planillaStats">
+        <b style="color:var(--accent-text);" id="planillaTotalUnid">0</b> unidades · <b style="color:var(--accent-text);" id="planillaTotalFilas">0</b> ventas<span id="planillaTileSin" style="display:none;"> · <b style="color:var(--accent-text);" id="planillaSinUbicar">0</b> <span id="planillaSinUbicarLabel">A buscar</span></span>
       </div>
 
       <!-- Escanear para ir marcando lo que ya se juntó -->
@@ -1259,7 +1244,7 @@
         </select>
       </div>
       <div style="display:none;gap:8px;" id="planillaActions">
-        <button class="btn btn-primary btn-sm" onclick="imprimirPlanilla()" style="flex:1;justify-content:center;">🖨️ Imprimir</button>
+        <button class="btn btn-primary btn-sm" id="planillaBtnImprimir" onclick="imprimirPlanilla()" style="flex:1;justify-content:center;">🖨️ Imprimir</button>
         <label style="display:flex;align-items:center;gap:5px;font-size:.74rem;color:var(--muted);flex:none;"><input type="checkbox" id="planillaImpSoloDep" /> Imprimir solo el depósito elegido</label>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaXLSX()" style="flex:1;justify-content:center;">⬇️ Excel</button>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaCSV()" style="flex:1;justify-content:center;">⬇️ CSV (Google Sheets)</button>
@@ -1570,7 +1555,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120173';
+const APP_BUILD = '2026120175';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });

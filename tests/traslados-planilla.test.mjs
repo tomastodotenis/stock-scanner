@@ -53,14 +53,14 @@ test('Planilla: el botón Juntada solo marca la fila y NO toca el stock', async 
       out.botones = document.querySelectorAll('#planillaTbl button[onclick^="planillaMarcarJuntada"]').length;
       out.sinBotonDescontar = document.querySelector('#planillaTbl [onclick*="planillaDescontarStock"]') === null;
       const antes = JSON.stringify(stockDB);
-      planillaMarcarJuntada('p1'); out.marcada = Planilla._test.data[0].checked; out.contador = document.getElementById('planillaJuntadas').textContent;
+      planillaMarcarJuntada('p1'); out.marcada = Planilla._test.data[0].checked;
       planillaMarcarJuntada('p1'); out.desmarcada = !Planilla._test.data[0].checked;
       out.stockIntacto = antes === JSON.stringify(stockDB);
       return out;
     });
     assert.equal(r.botones, 1, 'la fila "sin ubicar" no lleva botón');
     assert.equal(r.sinBotonDescontar, true);
-    assert.equal(r.marcada, true); assert.equal(r.contador, '1'); assert.equal(r.desmarcada, true);
+    assert.equal(r.marcada, true); assert.equal(r.desmarcada, true);
     assert.equal(r.stockIntacto, true); assert.equal(r.guardados, 2);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
