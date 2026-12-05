@@ -139,7 +139,7 @@
         const sku=String(p.sku||'').trim();
         if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
         const ub=ubicarSku(sku);
-        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||'')});
+        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir'});
       });
       if(!out.length){
         st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
@@ -164,7 +164,8 @@
       });
       planillaData=out;
       st.className='ist ok';
-      st.innerHTML=`✅ <b>${out.length} ventas</b> en la lista · ${out.length-conservadas} nuevas · ${conservadas} ya estaban`;
+      const porImp=out.filter(r=>r.etiqueta==='por_imprimir').length;
+      st.innerHTML=`✅ <b>${out.length} ventas</b> en la lista (${porImp} por imprimir · ${out.length-porImp} listas para despachar) · ${out.length-conservadas} nuevas · ${conservadas} ya estaban`;
       showToast(`${out.length-conservadas} ventas nuevas (${conservadas} ya estaban)`,'ok');
       API.guardar();
       const df=document.getElementById('planillaDepFilter');
@@ -286,7 +287,8 @@
   function planillaDespachoHTML(r){
     if(!r.ventaId&&!r.despacho)return '';
     const link=r.ventaId?`https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(r.ventaId)}/detalle`:null;
-    const etiqueta=link?`<a href="${link}" target="_blank" rel="noopener" style="color:var(--blue-text);text-decoration:none;">🏷️ Etiqueta lista para imprimir</a>`:'🏷️ Etiqueta lista para imprimir';
+    const txtEt=r.etiqueta==='impresa'?'✅ Lista para despachar':'🏷️ Etiqueta por imprimir';
+    const etiqueta=link?`<a href="${link}" target="_blank" rel="noopener" style="color:var(--blue-text);text-decoration:none;">${txtEt}</a>`:txtEt;
     const d=r.despacho;
     let linea='';
     if(d&&d.expected_date){

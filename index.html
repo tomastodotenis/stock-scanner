@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=4" defer></script>
+  <script src="planilla.js?v=5" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="operador.js?v=2" defer></script>
   <script src="menu.js?v=2" defer></script>
@@ -1556,7 +1556,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120176';
+const APP_BUILD = '2026120178';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7248,6 +7248,7 @@ function solRenderDetalle(){
   }else if(soyPide&&sol.estado==='pendiente'){
     acciones='<button class="btn btn-danger btn-sm" onclick="solCancelar()" style="justify-content:center;">Cancelar mi pedido</button>';
   }
+  if(isAdmin)acciones+='<button class="btn btn-ghost btn-sm" onclick="solEliminar()" style="justify-content:center;color:var(--danger);">🗑 Eliminar solicitud (solo admin)</button>';
   box.innerHTML=`<button class="btn btn-ghost btn-sm" onclick="solVolver()" style="justify-content:center;">← Volver</button>
     <div class="card" style="padding:11px 13px;">
       <div style="font-weight:700;">${_esc(sol.depPideNombre||solNombreDep(sol.depPide))} → ${_esc(sol.depProveeNombre||solNombreDep(sol.depProvee))}</div>
@@ -7280,6 +7281,21 @@ window.solCancelar=async function(){
     await solActualizar(solDetalleId,{estado:'cancelada',cerradoEn:new Date().toISOString()});
     showToast('Pedido cancelado','ok');
   }catch(e){console.error(e);showToast('No se pudo cancelar','err');}
+};
+// Borra el registro de la solicitud (solo admin). NO toca el stock: si el envío ya se confirmó, las unidades siguen en el depósito destino.
+window.solEliminar=async function(){
+  if(!isAdmin){showToast('Solo el admin puede eliminar solicitudes','err');return;}
+  const sol=solDB[solDetalleId];if(!sol)return;
+  const movio=sol.estado==='enviada'||sol.estado==='parcial';
+  const aviso=movio?'\n\nOJO: este envío ya movió stock. Eliminar la solicitud NO devuelve las unidades; si hace falta, hacé un traslado de vuelta.':'';
+  if(!confirm(`¿Eliminar esta solicitud para siempre?${aviso}`))return;
+  try{
+    const{db,doc,deleteDoc}=fb();
+    await deleteDoc(doc(db,'solicitudes',sol.id));
+    delete solDB[sol.id];
+    showToast('Solicitud eliminada','ok');
+    solVolver();
+  }catch(e){console.error(e);logError('solicitud-eliminar',e&&e.message||String(e));showToast('No se pudo eliminar','err');}
 };
 window.solRechazar=function(){
   showTextPrompt('Motivo del rechazo (lo ve quien pidió):','',async motivo=>{
