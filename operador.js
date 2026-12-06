@@ -41,9 +41,11 @@
     modal.innerHTML = `<div class="profile-card"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">¿Quién está usando la app?</h2>
       <div style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;">${btns}</div>
       ${act ? '<button class="btn btn-ghost btn-sm" id="opCerrar" style="justify-content:center;">Cerrar</button>' : ''}
+      ${admin ? '<button class="btn btn-ghost btn-sm" id="opMenu" style="justify-content:center;font-size:.8rem;">🧭 Qué pestañas ve este aparato</button>' : ''}
       ${admin ? '<button class="btn btn-ghost btn-sm" id="opDejar" style="justify-content:center;font-size:.72rem;color:var(--muted);">Dejar de compartir este aparato (admin)</button>' : ''}</div>`;
     modal.querySelectorAll('[data-op]').forEach(b => b.addEventListener('click', () => elegir(b.dataset.op)));
     const c = modal.querySelector('#opCerrar'); if (c) c.addEventListener('click', cerrar);
+    const mn = modal.querySelector('#opMenu'); if (mn) mn.addEventListener('click', () => { cerrar(); if (window.Menu) window.Menu.configurar(); });
     const d = modal.querySelector('#opDejar'); if (d) d.addEventListener('click', () => { if (confirm('¿Dejar de compartir este aparato? Volverá a usarse con el nombre de la cuenta.')) setCompartido(false); });
   }
   function abrir() { if (!H) return; armar(); pintar(); modal.classList.add('show'); }

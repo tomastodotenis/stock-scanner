@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirApp } from './harness.mjs';
 
-test('Stock › Ventas MeLi: el buscador filtra por nombre, SKU, código escaneado, sector y Nº de venta (incluye preparados)', async () => {
+test('Ventas MeLi › Para preparar: el buscador filtra por nombre, SKU, código escaneado, sector y Nº de venta (incluye preparados)', async () => {
   const { page, errores, cerrar } = await abrirApp();
   try {
     const r = await page.evaluate(() => {
@@ -18,10 +18,22 @@ test('Stock › Ventas MeLi: el buscador filtra por nombre, SKU, código escanea
         v1: { id: 'v1', orderId: '2000011112222', aplicado: true, fecha: ahora, depId: 'dep_s', items: [{ key: 'K1', sku: 'SAU-T23', qty: 1, antes: 2, despues: 1 }] },
         v2: { id: 'v2', orderId: '2000033334444', aplicado: true, fecha: ahora, depId: 'dep_s', preparados: { 0: { por: 'x' } }, items: [{ key: 'K2', sku: 'JOM-S2543', qty: 1, antes: 1, despues: 0 }] },
       };
-      switchTab('stock'); switchSub('ventas');
+      switchTab('planilla');
+      const antes = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, preparar: getComputedStyle(document.getElementById('sub-ventas')).display };
+      vmSub('ventas');
+      vmActualizarBadge();
+      const lugar = { enPlanilla: !!document.querySelector('#page-planilla #sub-ventas'), enStock: !!document.querySelector('#page-stock #sub-ventas, #page-stock #stabVentas'),
+        tab: document.querySelector('.tab[data-tab="planilla"]').textContent, stock: document.querySelector('.tab[data-tab="stock"]').textContent,
+        sub: document.getElementById('stabVentas').textContent, planillaOculta: getComputedStyle(document.getElementById('vmsub-planilla')).display === 'none' };
+      vmSub('planilla');
+      const vuelve = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, preparar: getComputedStyle(document.getElementById('sub-ventas')).display };
+      vmSub('ventas');
       const n = q => { document.getElementById('vmBuscar').value = q; vmRender(); return document.querySelectorAll('#vmList [onclick^="vmMarcar"], #vmList span').length ? [...document.querySelectorAll('#vmList > div')].filter(d => !d.classList.contains('empty')).length : 0; };
-      return { todos: n(''), nombre: n('triumph gris'), sku: n('jom-s2543'), codigo: n('K1'), sector: n('1a-e2'), venta: n('33334444'), nada: n('adidas') };
+      return { antes, lugar, vuelve, todos: n(''), nombre: n('triumph gris'), sku: n('jom-s2543'), codigo: n('K1'), sector: n('1a-e2'), venta: n('33334444'), nada: n('adidas') };
     });
+    assert.deepEqual(r.antes, { planilla: 'flex', preparar: 'none' }, 'al entrar se ve la Planilla');
+    assert.deepEqual(r.lugar, { enPlanilla: true, enStock: false, tab: '🛍️ Ventas MeLi (1)', stock: '📋 Stock', sub: '🛒 Para preparar (1)', planillaOculta: true });
+    assert.deepEqual(r.vuelve, { planilla: 'flex', preparar: 'none' });
     assert.equal(r.todos, 1, 'sin búsqueda: solo los no preparados');
     assert.equal(r.nombre, 1);
     assert.equal(r.sku, 1, 'encuentra también los preparados');

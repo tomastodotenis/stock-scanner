@@ -17,10 +17,11 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=5" defer></script>
+  <script src="planilla.js?v=6" defer></script>
   <script src="deposito.js?v=2" defer></script>
-  <script src="operador.js?v=2" defer></script>
-  <script src="menu.js?v=2" defer></script>
+  <script src="operador.js?v=3" defer></script>
+  <script src="menu.js?v=7" defer></script>
+  <script src="mensajes.js?v=1" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=1"></script>
@@ -440,9 +441,8 @@
     <div class="tab" data-tab="traslados">🔄 Traslados</div>
     <div class="tab" data-tab="solicitudes">📨 Solicitudes</div>
     <div class="tab" data-tab="mensajes">💬 Mensajes</div>
-    <div class="tab" data-tab="historial">📜 Historial</div>
     <div class="tab" data-tab="sectores">📍 Sectores</div>
-    <div class="tab" data-tab="planilla">📄 Planilla</div>
+    <div class="tab" data-tab="planilla">🛍️ Ventas MeLi</div>
     <div class="tab" data-tab="ranking">🏆 Ranking</div>
     <div class="tab" data-tab="promos">🏷️ Promos MeLi</div>
     <div class="tab" data-tab="import">⬆️ Importar</div>
@@ -748,12 +748,16 @@
         <button class="btn btn-danger btn-sm" id="btnClear" onclick="requireAdmin(limpiarStock)">🗑 Limpiar</button>
       </div>
       <div style="display:flex;gap:8px;">
-        <select id="depFilter" class="inp" style="flex:1;" onchange="filterDep=this.value;filterSec='';pasLimpiar(false);updateSecSelects();renderStock()">
-          <option value="">Todos los depósitos</option>
+        <select id="genFilter" class="inp" style="flex:1;" onchange="filterGen=this.value;renderStock()">
+          <option value="">Todos los géneros</option>
+          <option value="hombre">👨 Hombre</option>
+          <option value="mujer">👩 Mujer</option>
+          <option value="unisex">🧑 Unisex</option>
+          <option value="ninos">🧒 Niños</option>
+          <option value="sin">❔ Sin género en el nombre</option>
         </select>
-        <select id="secFilter" class="inp" style="flex:1;" onchange="filterSec=this.value;pasLimpiar(false);renderStock()">
-        <option value="">Todos los sectores</option>
-      </select>
+        <input type="search" id="talleFilter" class="inp" style="flex:1;min-width:0;" placeholder="Talle (ej. 40)" inputmode="decimal" autocomplete="off" list="talleOpciones" oninput="filterTalle=talleNorm(this.value);renderStock()" />
+        <datalist id="talleOpciones"></datalist>
       </div>
       <div id="pasChip" style="display:none;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;border-radius:8px;background:rgba(200,245,0,.1);border:1px solid var(--accent-line);font-size:.8rem;">
         <span id="pasChipTxt"></span>
@@ -765,53 +769,37 @@
       </div>
       <div class="stabs">
         <div class="stab active" data-sub="saldo" onclick="switchSub('saldo')">📦 Saldo actual</div>
-        <div class="stab" data-sub="movs" onclick="switchSub('movs')">📋 Movimientos</div>
-        <div class="stab" data-sub="ventas" id="stabVentas" onclick="switchSub('ventas')">🛒 Ventas MeLi</div>
+        <div class="stab" data-sub="movs" id="stabMovs" onclick="switchSub('movs')">📜 Mi historial</div>
       </div>
       <div id="sub-saldo" class="stbl">
         <div class="stbl-hdr stk"><span>Producto</span><span>Sector</span><span>Talle</span><span>Cant.</span><span>Código</span></div>
         <div id="stockList"><div class="empty"><div class="icon">📭</div><p>Sin datos.</p></div></div>
       </div>
-      <div id="sub-ventas" style="display:none;" class="stbl">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
-          <span>Lo que se vendió en MeLi y se descontó de la app (últimos 3 días), con el sector donde estaba.</span>
-          <label style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="vmVerPrep" onchange="vmRender()"> Ver preparados</label>
+      <div id="sub-movs" style="display:none;">
+        <!-- Historial de movimientos: cada usuario ve los suyos; el admin, los de todos (con filtros y borrar) -->
+        <div style="display:flex;flex-direction:column;gap:11px;">
+        <div style="display:flex;gap:7px;" id="historialUserFilterRow">
+          <select id="hUserF" class="inp" onchange="renderHG()" style="flex:1;"><option value="">Todos los usuarios</option></select>
+          <select id="hTipoF" class="inp" onchange="renderHG()" style="flex:1;">
+            <option value="">Todos</option>
+            <option value="entrada">📥 Entradas</option>
+            <option value="salida">📤 Salidas</option>
+            <option value="traslado">🔄 Traslados</option>
+            <option value="ajuste">🧮 Ajustes de auditoría</option>
+          </select>
         </div>
-        <div style="display:flex;gap:7px;padding:8px 12px;border-bottom:1px solid var(--border);">
-          <input type="search" id="vmBuscar" class="inp" placeholder="Buscar producto, SKU, código, sector o Nº de venta..." autocomplete="off" oninput="vmRender()" />
-          <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(vmBuscarCodigo)" title="Escanear">📷</button>
-        </div>
-        <div id="vmList"><div class="empty"><div class="icon">🛒</div><p>Sin ventas recientes.</p></div></div>
-      </div>
-      <div id="sub-movs" style="display:none;" class="stbl">
-        <div id="movList"><div class="empty"><div class="icon">📋</div><p>Sin movimientos.</p></div></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- HISTORIAL GLOBAL -->
-  <div class="page" id="page-historial">
-    <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
-      <div style="display:flex;gap:7px;" id="historialUserFilterRow">
-        <select id="hUserF" class="inp" onchange="renderHG()" style="flex:1;"><option value="">Todos los usuarios</option></select>
-        <select id="hTipoF" class="inp" onchange="renderHG()" style="flex:1;">
-          <option value="">Todos</option>
-          <option value="entrada">📥 Entradas</option>
-          <option value="salida">📤 Salidas</option>
-          <option value="traslado">🔄 Traslados</option>
-          <option value="ajuste">🧮 Ajustes de auditoría</option>
+        <select id="hDepF" class="inp" onchange="renderHG()" style="display:none;">
+          <option value="">Todos los depósitos</option>
         </select>
-      </div>
-      <select id="hDepF" class="inp" onchange="renderHG()" style="display:none;">
-        <option value="">Todos los depósitos</option>
-      </select>
-      <button id="btnBorrarHist" class="btn btn-danger btn-sm" style="display:none;" onclick="borrarHistorial()">🗑 Borrar todo el historial</button>
-      <div class="stbl">
-        <div style="padding:9px 13px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);">
-          <span class="slabel" id="historialTitle">Últimos 100 movimientos</span>
-          <span id="hSync" style="font-size:.7rem;color:var(--muted);">⏳ Cargando...</span>
+        <button id="btnBorrarHist" class="btn btn-danger btn-sm" style="display:none;" onclick="borrarHistorial()">🗑 Borrar todo el historial</button>
+        <div class="stbl">
+          <div style="padding:9px 13px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);">
+            <span class="slabel" id="historialTitle">Últimos 100 movimientos</span>
+            <span id="hSync" style="font-size:.7rem;color:var(--muted);">⏳ Cargando...</span>
+          </div>
+          <div id="hGList"><div class="empty"><div class="icon">📋</div><p>Sin movimientos.</p></div></div>
         </div>
-        <div id="hGList"><div class="empty"><div class="icon">📋</div><p>Sin movimientos.</p></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -1024,7 +1012,6 @@
       <button class="btn btn-ghost btn-sm" onclick="resetTraslado()" style="justify-content:center;">Cancelar</button>
     </div>
   </div>
-</div>
 
   <!-- ALERTAS PAGE -->
   <div class="page" id="page-alertas">
@@ -1194,6 +1181,11 @@
   <!-- PLANILLA DE BUSQUEDA PAGE -->
   <div class="page" id="page-planilla">
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
+      <div class="stabs">
+        <div class="stab active" data-vsub="planilla" onclick="vmSub('planilla')">📄 Planilla</div>
+        <div class="stab" data-vsub="ventas" id="stabVentas" onclick="vmSub('ventas')">🛒 Para preparar</div>
+      </div>
+      <div id="vmsub-planilla" style="display:flex;flex-direction:column;gap:11px;">
 
       <!-- Header -->
       <div class="card" style="padding:11px 13px;">
@@ -1266,6 +1258,18 @@
       </div>
       <div class="stbl" id="planillaEmpty">
         <div class="empty"><div class="icon">📄</div><p>Subí un Excel de ventas de MeLi para empezar.</p></div>
+      </div>
+      </div>
+      <div id="sub-ventas" style="display:none;" class="stbl">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
+          <span>Lo que se vendió en MeLi y se descontó de la app (últimos 3 días), con el sector donde estaba.</span>
+          <label style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="vmVerPrep" onchange="vmRender()"> Ver preparados</label>
+        </div>
+        <div style="display:flex;gap:7px;padding:8px 12px;border-bottom:1px solid var(--border);">
+          <input type="search" id="vmBuscar" class="inp" placeholder="Buscar producto, SKU, código, sector o Nº de venta..." autocomplete="off" oninput="vmRender()" />
+          <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(vmBuscarCodigo)" title="Escanear">📷</button>
+        </div>
+        <div id="vmList"><div class="empty"><div class="icon">🛒</div><p>Sin ventas recientes.</p></div></div>
       </div>
 
     </div>
@@ -1370,6 +1374,7 @@
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;" id="depContent"></div>
   </div>
 
+</div><!-- fin appShell: todas las pantallas van adentro -->
 <!-- DEPOSITOS MODAL -->
 <div class="admin-modal" id="depModal">
   <div class="admin-card" style="max-width:380px;">
@@ -1556,7 +1561,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120178';
+const APP_BUILD = '2026120179';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -1621,6 +1626,7 @@ let notFoundLog=[], modoScan='entrada', sectorActivo=null;
 let auditoria={activa:false,id:null,iniciadoPor:'',fechaInicio:'',snapshot:{},conteo:{},corregidos:{}};
 let unsubAuditoria=null, auditFilterEstado='';
 let filterSec='', filterDep='', searchQuery='', cameraActive=false;
+let filterGen='', filterTalle=''; // filtros de Stock: género (sale del nombre del producto) y talle
 let filterPas=''; // pasillo escaneado (ej. "1H-PA"): muestra los sectores cuyo nombre empieza con ese código
 let lastScan=null, lastScanTime=0, lastScanSeen=0;
 const CAM_DB=400;
@@ -2125,6 +2131,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         localStorage.setItem('ss_lastUid', user.uid);
         document.getElementById('loginScreen').style.display='none';
         const sh=document.getElementById('appShell');sh.style.display='flex';
+        iniciarMenu(); // el menú por grupos se arma ya, antes de cargar los datos (si no, se ve un instante el menú viejo)
         updateDisplayName();
         await fbLoadProfile();
         await fbLoad();fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();
@@ -2249,7 +2256,6 @@ window.switchTab=function(name){
   }catch(e){}
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
   if(name==='stock')renderStock();
-  if(name==='historial')renderHG();
   if(name==='sectores'){renderSectores();updateSecSelects();}
   if(name==='empleados'){renderEmpleados();}
   if(name==='traslados')updateTrasladoSels();
@@ -2257,7 +2263,7 @@ window.switchTab=function(name){
   if(name==='traslados'){updateTrasladoSels();resetTraslado();}
   if(name==='promos')renderPromos();
   if(name==='ranking'){loadRanking();}
-  if(name==='planilla')renderPlanilla();
+  if(name==='planilla'){renderPlanilla();vmRender();}
   if(name==='auditoria')renderAuditoria();
   if(name==='meli')renderMeliTab();
   if(name==='deposito')renderDeposito();
@@ -2270,10 +2276,15 @@ function switchSub(name){
   document.querySelectorAll('.stab[data-sub]').forEach(t=>t.classList.toggle('active',t.dataset.sub===name));
   document.getElementById('sub-saldo').style.display=name==='saldo'?'':'none';
   document.getElementById('sub-movs').style.display=name==='movs'?'':'none';
-  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=name==='ventas'?'':'none';
   if(name==='movs')renderMovList();
-  if(name==='ventas')vmRender();
 }
+// Ventas MeLi: dos partes, la Planilla de búsqueda y lo vendido para preparar.
+window.vmSub=function(name){
+  document.querySelectorAll('.stab[data-vsub]').forEach(t=>t.classList.toggle('active',t.dataset.vsub===name));
+  const pl=document.getElementById('vmsub-planilla');if(pl)pl.style.display=name==='planilla'?'flex':'none';
+  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=name==='ventas'?'':'none';
+  if(name==='ventas')vmRender();
+};
 
 // ── IndexedDB (catálogo grande; localStorage tiene poco espacio) ──
 const IDB_NAME='ss_db', IDB_STORE='kv';
@@ -2937,7 +2948,7 @@ async function resolverSinCatalogo(){
 // Control de cuentas: sin filtros, la suma de la lista debe ser igual a la suma del stock guardado.
 function controlCuentas(rendered){
   const el=document.getElementById('ctrlCuentas');
-  if(searchQuery||filterDep||filterSec||filterPas){if(el)el.remove();return;}
+  if(searchQuery||filterDep||filterSec||filterPas||filterGen||filterTalle){if(el)el.remove();return;} // con filtros la lista es parcial: no se compara con el total
   let db=0;Object.values(stockDB).forEach(d=>Object.values(d).forEach(q=>{if(q>0)db+=q;}));
   const lista=rendered.reduce((a,r)=>a+r.qty,0);
   const list=document.getElementById('stockList');
@@ -2947,9 +2958,43 @@ function controlCuentas(rendered){
     if(list){const d=document.createElement('div');d.id='ctrlCuentas';d.style.cssText='margin:8px 0;padding:8px 11px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.5);color:#ef4444;font-size:.78rem;';d.textContent='⚠️ Control de cuentas: la lista suma '+lista+' y la base '+db+'. Avisale a Tomi.';list.parentNode.insertBefore(d,list);}
   }
 }
+// Género a partir del nombre del producto (el catálogo de Odoo no lo trae como dato aparte).
+const GEN_PALABRAS={
+  hombre:['hombre','hombres','caballero','caballeros','masculino','men','mens','man'],
+  mujer:['mujer','mujeres','dama','damas','femenino','women','womens','woman','wmns'],
+  ninos:['kids','kid','nino','ninos','nina','ninas','junior','juniors','jr','infantil','infantiles','bebe','bebes','youth','gs','ps','td'],
+  unisex:['unisex'],
+};
+function generoDeNombre(nombre){
+  const pal=String(nombre||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+  const tiene=g=>GEN_PALABRAS[g].some(w=>pal.includes(w));
+  if(tiene('unisex'))return 'unisex';
+  if(tiene('ninos'))return 'ninos';
+  const h=tiene('hombre'),m=tiene('mujer');
+  if(h&&m)return 'unisex';
+  return h?'hombre':m?'mujer':'sin';
+}
+const talleNorm=t=>String(t||'').trim().toUpperCase().replace(',','.'); // 40,5 y 40.5 son el mismo talle
+function compararTalles(tA,tB){
+  const iA=TALLE_ORD.indexOf(talleNorm(tA)),iB=TALLE_ORD.indexOf(talleNorm(tB));
+  if(iA!==-1&&iB!==-1)return iA-iB;
+  const nA=parseFloat(String(tA).replace(',','.')),nB=parseFloat(String(tB).replace(',','.'));
+  if(!isNaN(nA)&&!isNaN(nB))return nA-nB;
+  if(!isNaN(nA))return -1; if(!isNaN(nB))return 1;
+  return String(tA).localeCompare(String(tB));
+}
+// Sugerencias del campo Talle: los talles que hay en stock con los otros filtros puestos (el de talle no se aplica a sí mismo).
+function actualizarTalleFilter(talles){
+  const dl=document.getElementById('talleOpciones');if(!dl)return;
+  talles.sort(compararTalles);
+  const firma=talles.join('|');
+  if(dl.dataset.firma===firma)return;
+  dl.dataset.firma=firma;
+  dl.innerHTML=talles.map(t=>{const e=String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));return `<option value="${e}"></option>`;}).join('');
+}
 function renderStock(){
   const list=document.getElementById('stockList');
-  const seen=new Set(),rendered=[];
+  const seen=new Set(),rendered=[],tallesHay=new Set();
   const depToShow=filterDep||null;
   // Unión de todas las claves con stock>0 en algún depósito
   const allCans=new Set();
@@ -2964,17 +3009,25 @@ function renderStock(){
     // Sin filtro de depósito → suma general de todos; con filtro → solo ese depósito
     const rqty=depToShow?getStockInDep(depToShow,can):getTotalStock(can);
     if(rqty<=0)return;
-    const secId=depToShow?(sectorMapDB[depToShow]||{})[can]:(depActivo?(sectorMapDB[depActivo]||{})[can]:null);
+    // Depósito del que se muestra el sector: el filtrado; si no, el activo (si tiene stock ahí); si no, el primero que lo tenga ubicado.
+    const depsCon=Object.keys(stockDB).filter(did=>((stockDB[did]||{})[can]||0)>0);
+    const secDep=depToShow||(depsCon.includes(depActivo)?depActivo:(depsCon.find(did=>(sectorMapDB[did]||{})[can])||depActivo));
+    const secId=secDep?(sectorMapDB[secDep]||{})[can]||null:null;
     if(filterSec&&secId!==filterSec)return;
     if(filterPas){
-      const dp=depToShow||depActivo;
+      const dp=secDep;
       const nomSec=secId&&(sectoresDB[dp]||{})[secId]?String(sectoresDB[dp][secId].nombre).toUpperCase():'';
       if(!nomSec.startsWith(filterPas+'-'))return;
     }
     const txt=(entry.name+' '+entry.sku+' '+entry.talle+' '+(entry.barcode||'')).toLowerCase();
     if(searchQuery&&!txt.includes(searchQuery))return;
-    rendered.push({entry,qty:rqty,key:can,secId});
+    if(filterGen&&generoDeNombre(entry.name)!==filterGen)return;
+    const tn=talleNorm(entry.talle);
+    if(tn)tallesHay.add(tn);
+    if(filterTalle&&tn!==filterTalle)return;
+    rendered.push({entry,qty:rqty,key:can,secId,secDep});
   });
+  actualizarTalleFilter([...tallesHay]);
   rendered.sort((a,b)=>{
     const n=a.entry.name.localeCompare(b.entry.name);if(n!==0)return n;
     const tA=a.entry.talle||'',tB=b.entry.talle||'';
@@ -2988,13 +3041,16 @@ function renderStock(){
   if(!rendered.length){list.innerHTML='<div class="empty"><div class="icon">📭</div><p>Sin productos.</p></div>';return;}
   const sinCatalogoCount=rendered.filter(r=>r.entry._fallback).length;
   const aviso=sinCatalogoCount?`<div style="margin:8px 0;padding:8px 11px;border-radius:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.5);color:var(--amber-text);font-size:.78rem;">${resolviendoSinCatalogo||colaSinCatalogo.length?'🔎 Buscando en Odoo '+sinCatalogoCount+' producto(s) con stock que no están en el catálogo…':'⚠️ '+sinCatalogoCount+' producto(s) con stock no están en el catálogo ni en Odoo (aparecen como “fuera del catálogo”). El stock está registrado y se cuenta igual. <button class="btn btn-ghost btn-sm" style="margin-left:6px;" onclick="descargarSinCatalogo()">⬇️ Descargar lista</button>'}</div>`:'';
-  list.innerHTML=aviso+rendered.map(({entry,qty,key,secId})=>{
+  list.innerHTML=aviso+rendered.map(({entry,qty,key,secId,secDep})=>{
     const depToShow=filterDep||null;
-    const secs=depToShow?(sectoresDB[depToShow]||{}):getSectores();
+    const secs=sectoresDB[secDep]||{};
     const sn=secId&&secs[secId]?secs[secId].nombre:'—';
+    // Sin filtro de depósito: cuánto hay en cada depósito y en qué sector
     const depDetail=!depToShow?Object.entries(depositos).map(([did,dep])=>{
       const q=getStockInDep(did,key);
-      return q>0?`<span style="font-size:.65rem;color:var(--muted);">${dep.nombre.replace('Depósito ','Dep.')}: ${q}</span>`:'';
+      if(q<=0)return '';
+      const sid=(sectorMapDB[did]||{})[key],s2=sid&&(sectoresDB[did]||{})[sid];
+      return `<span style="font-size:.65rem;color:var(--muted);">${dep.nombre.replace('Depósito ','Dep.')}: ${q}${s2?' · 📍'+s2.nombre:''}</span>`;
     }).filter(Boolean).join(' · '):'';
     const promoBadge=getPromoBadge(entry.name);
     const alertBadges=getAlertBadges(key,entry.name,qty);
@@ -3005,7 +3061,7 @@ function renderStock(){
         ${alertBadges?`<div style="margin-top:3px;">${alertBadges}</div>`:''}
         ${promoBadge?`<div style="margin-top:2px;">${promoBadge}</div>`:''}
       </div>
-      <div class="rsec"${secId&&secs[secId]?` data-ir-mapa="1" onclick="stockIrAlMapa('${depToShow||depActivo}','${secId}')" style="cursor:pointer;text-decoration:underline;" title="Ver en el mapa"`:''}>${sn}${secId&&secs[secId]?' 🗺️':''}</div>
+      <div class="rsec"${secId&&secs[secId]?` data-ir-mapa="1" onclick="stockIrAlMapa('${secDep}','${secId}')" style="cursor:pointer;text-decoration:underline;" title="Ver en el mapa"`:''}>${sn}${secId&&secs[secId]?' 🗺️':''}</div>
       <div class="rtalle">${entry.talle||'—'}</div>
       <div class="rqty${qty===0?' zero':''}">${qty}</div>
       <div class="rcode">${entry.barcode||entry.sku||'—'}</div>
@@ -3020,18 +3076,7 @@ function renderUltMovs(){
   const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   el.innerHTML=l.map(m=>{const ent=m.tipo==='entrada';return`<div class="um-row"><div class="um-t"><div class="um-n">${esc(m.nombre)}${m.talle?' · '+esc(m.talle):''}</div><div class="um-m">${ent?'Entrada':'Salida'}${m.motivo?' · '+esc(m.motivo):''} · 👤 ${esc(m.usuario||'—')}${m.depositoNombre&&m.depositoNombre!=='—'?' · '+esc(m.depositoNombre):''} · ${esc(m.fecha||'')} ${esc(m.hora||'')}</div></div><span class="um-chip ${ent?'um-in':'um-out'}">${ent?'▲ +':'▼ −'}${esc(m.qty)}</span></div>`;}).join('');
 }
-function renderMovList(){
-  const l=document.getElementById('movList');
-  const filtered=movimientos.filter(m=>m.tipo!=='traslado');
-  if(!filtered.length){l.innerHTML='<div class="empty"><div class="icon">📋</div><p>Sin movimientos.</p></div>';return;}
-  l.innerHTML=filtered.map(m=>`
-    <div class="mov">
-      <div>${m.tipo==='entrada'?'📥':'📤'}</div>
-      <div><div class="mv-name">${m.nombre}${m.talle?' · '+m.talle:''}</div>
-      <div class="mv-meta">📍 ${m.sectorNombre||'—'} · 👤 ${m.usuario||'—'} · ${m.fecha||''} ${m.hora||''}</div></div>
-      <div class="mv-qty" style="color:${m.tipo==='entrada'?'var(--accent-text)':'var(--danger)'};">${m.tipo==='entrada'?'+':'-'}${m.qty}</div>
-    </div>`).join('');
-}
+function renderMovList(){renderHG();} // Stock › Movimientos es el historial (antes había una pestaña Historial aparte)
 
 // ── HISTORIAL GLOBAL ──
 
@@ -3397,8 +3442,9 @@ window.imprimirCartelesDos=function(){
   abrirVentanaImpresion(`Carteles de sectores ${porHoja} por hoja — `+dep,css,hojas,`Imprimí en <b>${cuatro?'horizontal':'vertical'}</b> (A4), tamaño real (100%), sin encabezados ni pies de página. Cortá por las líneas punteadas.`);
 };
 
-window.verSector=function(id){switchTab('stock');const f=document.getElementById('secFilter');if(f){f.value=id;filterSec=id;renderStock();}};
+window.verSector=function(id){switchTab('stock');filterPas='';filterDep=depActivo||'';filterSec=id;pasActualizarChip();renderStock();};
 // Escanear (cámara o pistola) el cartel de un sector en Stock, para filtrar directo por ese sector.
+// Aviso arriba de la lista cuando se está filtrando por un sector o un pasillo escaneado (con "✕ Quitar").
 function pasActualizarChip(){
   const c=document.getElementById('pasChip'),t=document.getElementById('pasChipTxt');
   if(!c)return;
@@ -3406,11 +3452,17 @@ function pasActualizarChip(){
     const m=filterPas.match(/^(\d+)([HV])-P([AB])$/);
     t.textContent=m?`🧭 Pasillo ${filterPas} · Fila ${m[1]} · ${m[2]==='H'?'Horizontal':'Vertical'} · ${m[3]==='A'?'Planta Alta':'Planta Baja'}`:'🧭 Pasillo '+filterPas;
     c.style.display='flex';
+  }else if(filterSec){
+    const dp=filterDep||depActivo;
+    const sec=(sectoresDB[dp]||{})[filterSec];
+    const dep=depositos[dp];
+    t.textContent=`📍 Sector ${sec?sec.nombre:'?'}${dep&&Object.keys(depositos).length>1?' · '+dep.nombre:''}`;
+    c.style.display='flex';
   }else c.style.display='none';
 }
 window.pasLimpiar=function(render){
-  if(!filterPas)return;
-  filterPas='';pasActualizarChip();
+  if(!filterPas&&!filterSec&&!filterDep)return;
+  filterPas='';filterSec='';filterDep='';pasActualizarChip();
   if(render)renderStock();
 };
 window.stockScanSector=function(code){
@@ -3425,7 +3477,6 @@ window.stockScanSector=function(code){
       if(!hay){showToast(`No hay sectores que empiecen con ${pas}- en este depósito`,'err');return;}
       playBeep(true);vibrateDevice(true);
       filterPas=pas;filterSec='';
-      const sf0=document.getElementById('secFilter');if(sf0)sf0.value='';
       pasActualizarChip();renderStock();
       const inp0=document.getElementById('stockScanInput');if(inp0)inp0.value='';
       showToast(`Filtrando por pasillo: ${pas}`,'ok');
@@ -3434,11 +3485,9 @@ window.stockScanSector=function(code){
     showToast('No se encontró ningún sector con ese código','err');return;
   }
   playBeep(true);vibrateDevice(true);
-  filterPas='';pasActualizarChip();
+  filterPas='';
   filterDep=matchSec.depId;filterSec=matchSec.id;
-  updateSecSelects();renderStock();
-  const df=document.getElementById('depFilter');if(df)df.value=matchSec.depId;
-  const sf=document.getElementById('secFilter');if(sf)sf.value=matchSec.id;
+  pasActualizarChip();renderStock();
   const inp=document.getElementById('stockScanInput');if(inp)inp.value='';
   showToast(`Filtrando por sector: ${matchSec.nombre}`,'ok');
 };
@@ -4813,7 +4862,7 @@ window.pinPress = function(key){
         document.getElementById('adminModal').classList.remove('show');
         document.getElementById('adminBadge').style.display='block';
         document.getElementById('tabEmpleados').style.display='flex';
-        document.getElementById('btnBorrarHist').style.display='block';
+        document.getElementById('btnBorrarHist').style.display='block';histEtiqueta();
         document.getElementById('tabAlertas').style.display='';
         document.getElementById('tabAuditoria').style.display='flex';
         document.getElementById('tabMeli').style.display='flex';
@@ -5237,7 +5286,7 @@ window.requireAdmin = function(fn){
 };
 
 window.salirAdmin = function(){
-  isAdmin=false;msgDiagVisible();if(window.Menu)window.Menu.aplicar();
+  isAdmin=false;msgDiagVisible();if(window.Menu)window.Menu.asegurar(); // si la pantalla abierta no está habilitada en este aparato, pasa a la primera que sí
   // Hide admin-only tabs immediately
   ['tabAlertas','tabEmpleados','tabAuditoria','tabMeli','tabDeposito'].forEach(id=>{
     const el=document.getElementById(id);
@@ -5245,6 +5294,7 @@ window.salirAdmin = function(){
   });
   const btnHist=document.getElementById('btnBorrarHist');
   if(btnHist)btnHist.style.display='none';
+  histEtiqueta();
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
@@ -5562,6 +5612,8 @@ window.setExcepcion=async function(key){
   showToast('✏️ Umbral actualizado','ok');
 };
 
+// Stock › historial: cada usuario ve "Mi historial"; el admin, el de todos.
+function histEtiqueta(){const t=document.getElementById('stabMovs');if(t)t.textContent=isAdmin?'📜 Historial (todos)':'📜 Mi historial';}
 // Update historial to show depot
 function renderHG(){
   const l=document.getElementById('hGList');
@@ -5569,9 +5621,10 @@ function renderHG(){
   const tf=document.getElementById('hTipoF')?.value||'';
   const myName=getDisplayName();
 
+  histEtiqueta();
   // Non-admin: only see own movements, hide user filter
   const userFilterRow=document.getElementById('historialUserFilterRow');
-  if(userFilterRow) userFilterRow.style.display=isAdmin?'':'none';
+  if(userFilterRow) userFilterRow.style.display=isAdmin?'flex':'none'; // 'flex': usuario y tipo uno al lado del otro
 
   const users=[...new Set(movimientos.map(m=>m.usuario).filter(Boolean))];
   const us=document.getElementById('hUserF');
@@ -6597,7 +6650,7 @@ window.cerrarAuditoria=function(){
   const diffs=computeAuditDiffs();
   const pend=diffs.filter(d=>d.estado!=='coincide'&&!d.corregido).length;
   const msg=pend>0
-    ? `Todavía quedan ${pend} diferencia(s) sin corregir. ¿Cerrar igual la auditoría?\n\nEl historial de lo contado no se pierde (queda en Historial lo que sí corregiste), pero esta sesión de auditoría se cierra.`
+    ? `Todavía quedan ${pend} diferencia(s) sin corregir. ¿Cerrar igual la auditoría?\n\nEl historial de lo contado no se pierde (queda en Stock › Movimientos lo que sí corregiste), pero esta sesión de auditoría se cierra.`
     : '¿Cerrar esta auditoría? Ya está todo revisado.';
   if(!confirm(msg))return;
   auditoria={activa:false,id:null,iniciadoPor:'',fechaInicio:'',snapshot:{},conteo:{},corregidos:{}};
@@ -6834,55 +6887,9 @@ function exportAuditXLSX(){
   XLSX.writeFile(wb,`auditoria_stock_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
 
-// ── MENSAJERÍA INTERNA ──
-// chats/{chatId}: chat 1 a 1 → id = los dos uid ordenados y unidos con "_" (solo lo leen esos dos; lo garantizan las reglas de Firestore).
-// chats/todos: canal general que ve todo el equipo. Los mensajes viven en chats/{chatId}/mensajes.
-let usuariosDB={}, chatsDB={}, chatAbierto=null, chatOtroUid=null;
-let unsubPerfiles=null, unsubChats=null, unsubTodos=null, unsubMensajesChat=null;
-let mensajesChat=[], msgUltimoVisto={}, msgListo={dm:false,todos:false};
-function msgMiUid(){return currentUser?currentUser.uid:null;}
-function msgDmId(otroUid){return [msgMiUid(),otroUid].sort().join('_');}
-function msgTsMs(t){return t&&t.toMillis?t.toMillis():(typeof t==='number'?t:0);}
-function msgNoLeido(chat){
-  const yo=msgMiUid();
-  if(!chat||!yo||!chat.ultimoDe||chat.ultimoDe===yo)return false;
-  return msgTsMs(chat.ultimoAt)>msgTsMs((chat.leido||{})[yo]);
-}
-function msgEnLinea(uid){const ls=presenceByUid[uid];return !!ls&&(Date.now()-ls)<PRESENCE_STALE_MS;}
-function msgNombre(uid){const u=usuariosDB[uid];return (u&&(u.operador||u.nombre||(u.email||'').split('@')[0]))||'Usuario';}
-function msgViendo(chatId){return chatAbierto===chatId&&!document.hidden&&!!document.getElementById('page-mensajes')?.classList.contains('active');}
-function msgCuando(t){
-  const ms=msgTsMs(t);if(!ms)return '';
-  const d=new Date(ms);
-  return d.toDateString()===new Date().toDateString()
-    ?d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})
-    :d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'});
-}
-
-function msgProcesarChat(id,data,inicial){
-  const prev=msgUltimoVisto[id]||0;
-  const ms=msgTsMs(data.ultimoAt);
-  chatsDB[id]={id,...data};
-  msgUltimoVisto[id]=Math.max(prev,ms);
-  if(!inicial&&ms>prev&&data.ultimoDe&&data.ultimoDe!==msgMiUid()){
-    if(msgViendo(id))msgMarcarLeido(id);
-    else msgAvisar(id,data);
-  }
-}
-function msgAvisar(id,data){
-  const de=data.ultimoDeNombre||msgNombre(data.ultimoDe);
-  const titulo=id==='todos'?`💬 ${de} en Todos`:`💬 ${de}`;
-  const texto=String(data.ultimoMsg||'');
-  showToast(`${titulo}: ${texto.length>45?texto.slice(0,45)+'…':texto}`,'ok');
-  playMsgTono();vibrateDevice(true);
-  if(window.Avisos)window.Avisos.mostrar(titulo,texto,'chat_'+id);
-}
-function msgActualizarBadge(){
-  const n=Object.values(chatsDB).filter(msgNoLeido).length;
-  const tab=document.querySelector('.tab[data-tab="mensajes"]');
-  if(tab)tab.textContent=n?`💬 Mensajes (${n})`:'💬 Mensajes';
-  if(window.Avisos)window.Avisos.badge(n);
-}
+// ── MENSAJERÍA INTERNA ── (la lógica vive en mensajes.js)
+function msgRender(){if(window.Mensajes)window.Mensajes.render();}
+function msgActualizarBadge(){if(window.Mensajes)window.Mensajes.badge();}
 
 
 // ══════════════════════════════════════════════════════════════════
@@ -6948,10 +6955,10 @@ function vmFilas(){
 }
 function vmActualizarBadge(){
   const n=vmFilas().filter(f=>!f.prep).length;
-  const tab=document.querySelector('.tab[data-tab="stock"]');
-  if(tab)tab.textContent=n?`📋 Stock · 🛒${n}`:'📋 Stock';
+  const tab=document.querySelector('.tab[data-tab="planilla"]');
+  if(tab)tab.textContent=n?`🛍️ Ventas MeLi (${n})`:'🛍️ Ventas MeLi';
   const st=document.getElementById('stabVentas');
-  if(st)st.textContent=n?`🛒 Ventas MeLi (${n})`:'🛒 Ventas MeLi';
+  if(st)st.textContent=n?`🛒 Para preparar (${n})`:'🛒 Para preparar';
 }
 function vmFilaHtml(f){
   const it=f.it, fecha=new Date(f.t).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -7360,25 +7367,7 @@ window.solConfirmarEnvio=async function(){
 function startMensajeria(){
   if(!currentUser)return;
   stopMensajeria();
-  const{db,collection,doc,query,where,onSnapshot}=fb();
-  msgListo={dm:false,todos:false};
-  unsubPerfiles=onSnapshot(collection(db,'perfiles'),snap=>{
-    usuariosDB={};
-    snap.forEach(d=>{usuariosDB[d.id]={uid:d.id,...d.data()};});
-    msgRender();
-  },err=>console.error('perfiles',err));
-  unsubChats=onSnapshot(query(collection(db,'chats'),where('miembros','array-contains',currentUser.uid)),snap=>{
-    const inicial=!msgListo.dm;
-    snap.docs.forEach(d=>msgProcesarChat(d.id,d.data({serverTimestamps:'estimate'}),inicial));
-    msgListo.dm=true;
-    msgActualizarBadge();msgRender();
-  },err=>{console.error('chats',err);logError('mensajes-chats',err&&err.message);});
-  unsubTodos=onSnapshot(doc(db,'chats','todos'),snap=>{
-    const inicial=!msgListo.todos;
-    if(snap.exists())msgProcesarChat('todos',snap.data({serverTimestamps:'estimate'}),inicial);
-    msgListo.todos=true;
-    msgActualizarBadge();msgRender();
-  },err=>{console.error('todos',err);logError('mensajes-todos',err&&err.message);});
+  iniciarMensajes();
   msgIniciarAvisos();
   iniciarPlanilla();
   iniciarDeposito();
@@ -7388,15 +7377,11 @@ function startMensajeria(){
   msgIniciarLlamadas();
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 }
-// Llamadas de voz (llamadas.js). Avisa en el chat (así llega el push aunque la app esté cerrada).
-async function msgAvisoChat(otroUid,texto){
-  try{
-    const yo=msgMiUid(),chatId=msgDmId(otroUid),nombre=getDisplayName();
-    const{db,doc,setDoc,addDoc,collection,serverTimestamp}=fb();
-    await Promise.all([addDoc(collection(db,'chats',chatId,'mensajes'),{de:yo,deNombre:nombre,texto,at:serverTimestamp()}),
-      setDoc(doc(db,'chats',chatId),{tipo:'dm',miembros:chatId.split('_'),ultimoMsg:texto,ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}},{merge:true})]);
-    msgNotificarPush(chatId);
-  }catch(e){console.error('aviso llamada',e);}
+function iniciarMensajes(){
+  if(!window.Mensajes)return;
+  window.Mensajes.iniciar({fb,usuario:()=>currentUser,nombreYo:getDisplayName,toast:(...a)=>showToast(...a),esc:escHtml,logError,
+    enLinea:uid=>{const ls=presenceByUid[uid];return !!ls&&(Date.now()-ls)<PRESENCE_STALE_MS;},
+    tono:()=>playMsgTono(),vibrar:(...a)=>vibrateDevice(...a),notificarPush:chatId=>msgNotificarPush(chatId)});
 }
 function iniciarMenu(){
   if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a)});
@@ -7429,157 +7414,16 @@ function msgIniciarAvisos(){
   window.Avisos.iniciar({fb,user:()=>currentUser,toast:showToast,esc:escHtml,audio:ensureAudioCtx,logError,vapid:PUSH_VAPID_KEY,worker:MELI_WORKER_URL,refrescarBadge:msgActualizarBadge});
 }
 function msgIniciarLlamadas(){
-  if(!window.Llamadas||!currentUser)return;
-  window.Llamadas.iniciar({fb,uid:msgMiUid,nombre:msgNombre,toast:showToast,ctx:ensureAudioCtx,aviso:msgAvisoChat});
+  if(!window.Llamadas||!window.Mensajes||!currentUser)return;
+  const M=window.Mensajes;
+  window.Llamadas.iniciar({fb,uid:()=>M.miUid(),nombre:uid=>M.nombre(uid),toast:showToast,ctx:ensureAudioCtx,aviso:(uid,t)=>M.avisoChat(uid,t)});
 }
-window.msgLlamar=function(){
-  if(!window.Llamadas||!chatOtroUid){showToast('Las llamadas no están disponibles','err');return;}
-  window.Llamadas.llamar(chatOtroUid);
-};
 function stopMensajeria(){
-  [unsubPerfiles,unsubChats,unsubTodos,unsubMensajesChat].forEach(f=>{try{if(f)f();}catch(e){}});
-  unsubPerfiles=unsubChats=unsubTodos=unsubMensajesChat=null;
+  if(window.Mensajes)window.Mensajes.detener();
   if(window.Llamadas)window.Llamadas.detener();
-  usuariosDB={};chatsDB={};chatAbierto=null;chatOtroUid=null;mensajesChat=[];msgUltimoVisto={};
   msgActualizarBadge();
 }
 
-async function msgMarcarLeido(chatId){
-  const yo=msgMiUid(),chat=chatsDB[chatId];
-  if(!yo||!chat)return;
-  // marca local al instante (evita escrituras repetidas mientras llega la confirmación)
-  chat.leido={...(chat.leido||{}),[yo]:Math.max(Date.now(),msgTsMs(chat.ultimoAt))};
-  msgActualizarBadge();
-  try{const{db,doc,setDoc,serverTimestamp}=fb();await setDoc(doc(db,'chats',chatId),{leido:{[yo]:serverTimestamp()}},{merge:true});}
-  catch(e){console.error(e);}
-}
-
-function msgRender(){
-  if(!document.getElementById('page-mensajes')?.classList.contains('active'))return;
-  const lista=document.getElementById('msgListaView'),conv=document.getElementById('msgConvView');
-  if(chatAbierto){
-    lista.style.display='none';conv.style.display='flex';
-    msgRenderConv();
-    if(msgViendo(chatAbierto)&&msgNoLeido(chatsDB[chatAbierto]))msgMarcarLeido(chatAbierto);
-  }else{
-    lista.style.display='block';conv.style.display='none';
-    msgRenderLista();
-  }
-  msgRenderNotifBtn();
-}
-function msgFilaHTML(onclick,avatar,avatarCls,online,nombre,prev,cuando,noLeido){
-  return `<div class="msg-fila${noLeido?' no-leido':''}" onclick="${onclick}">
-    <div class="msg-avatar ${avatarCls}">${avatar}${online===null?'':`<span class="msg-dot${online?' on':''}"></span>`}</div>
-    <div style="flex:1;min-width:0;">
-      <div class="msg-fila-top"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(nombre)}</b><span class="msg-hora">${cuando}</span></div>
-      <div class="msg-prev">${escHtml(prev)}</div>
-    </div>
-    ${noLeido?'<span class="msg-unread"></span>':''}
-  </div>`;
-}
-function msgPreview(chat,esTodos){
-  if(!chat||!chat.ultimoMsg)return esTodos?'Avisos para todo el equipo':'Sin mensajes todavía';
-  const yo=msgMiUid();
-  const quien=chat.ultimoDe===yo?'Vos: ':(esTodos?(chat.ultimoDeNombre||msgNombre(chat.ultimoDe))+': ':'');
-  return quien+chat.ultimoMsg;
-}
-function msgRenderLista(){
-  const cont=document.getElementById('msgLista');if(!cont)return;
-  const yo=msgMiUid();
-  const t=chatsDB.todos;
-  let html=msgFilaHTML("msgAbrir('todos')",'📢','todos',null,'Todos',msgPreview(t,true),msgCuando(t&&t.ultimoAt),msgNoLeido(t));
-  const otros=Object.values(usuariosDB).filter(u=>u.uid!==yo).map(u=>({u,chat:chatsDB[msgDmId(u.uid)]}));
-  otros.sort((a,b)=>(msgNoLeido(b.chat)-msgNoLeido(a.chat))||(msgTsMs(b.chat&&b.chat.ultimoAt)-msgTsMs(a.chat&&a.chat.ultimoAt))||msgNombre(a.u.uid).localeCompare(msgNombre(b.u.uid)));
-  html+=otros.map(({u,chat})=>{
-    const nombre=msgNombre(u.uid);
-    return msgFilaHTML(`msgAbrir('${msgDmId(u.uid)}','${u.uid}')`,escHtml(nombre.charAt(0).toUpperCase()),'',msgEnLinea(u.uid),nombre,msgPreview(chat,false),msgCuando(chat&&chat.ultimoAt),msgNoLeido(chat));
-  }).join('');
-  if(!otros.length)html+='<div class="empty" style="padding:18px;"><p>Cuando otros usuarios entren a la app, van a aparecer acá.</p></div>';
-  cont.innerHTML=html;
-}
-function msgRenderConv(){
-  const t=document.getElementById('msgConvTitulo'),s=document.getElementById('msgConvSub');
-  if(!t||!s)return;
-  const lb=document.getElementById('msgLlamarBtn');if(lb)lb.style.display=chatAbierto==='todos'?'none':'';
-  if(chatAbierto==='todos'){t.textContent='📢 Todos';s.textContent='Canal general · lo ve todo el equipo';}
-  else{
-    t.textContent=msgNombre(chatOtroUid);
-    const on=msgEnLinea(chatOtroUid);
-    s.innerHTML=`<span style="color:${on?'#22c55e':'var(--muted)'};">${on?'● En línea':'○ Sin conexión'}</span> · 🔒 Privado`;
-  }
-}
-function msgRenderMensajes(){
-  const h=document.getElementById('msgHilo');if(!h)return;
-  const yo=msgMiUid();
-  if(!mensajesChat.length){
-    h.innerHTML=`<div class="empty"><div class="icon">💬</div><p>${chatAbierto==='todos'?'Todavía no hay avisos en el canal general.':'Todavía no hay mensajes. Escribí el primero.'}</p></div>`;
-    return;
-  }
-  let ultDia='';
-  h.innerHTML=mensajesChat.map(m=>{
-    const mio=m.de===yo;
-    const d=new Date(msgTsMs(m.at)||Date.now());
-    const dia=d.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});
-    let sep='';if(dia!==ultDia){ultDia=dia;sep=`<div class="msg-dia">${dia}</div>`;}
-    const hora=d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-    const autor=(!mio&&chatAbierto==='todos')?`<div class="msg-autor">${escHtml(m.deNombre||msgNombre(m.de))}</div>`:'';
-    return sep+`<div class="msg-burbuja${mio?' mia':''}">${autor}<div class="msg-texto">${escHtml(m.texto).replace(/\n/g,'<br>')}</div><div class="msg-hora-b">${hora}</div></div>`;
-  }).join('');
-  h.scrollTop=h.scrollHeight;
-}
-
-window.msgAbrir=function(chatId,otroUid){
-  chatAbierto=chatId;chatOtroUid=otroUid||null;mensajesChat=[];
-  if(unsubMensajesChat){unsubMensajesChat();unsubMensajesChat=null;}
-  const h=document.getElementById('msgHilo');if(h)h.innerHTML='<div class="empty"><p>Cargando...</p></div>';
-  const{db,collection,query,orderBy,limit,onSnapshot}=fb();
-  unsubMensajesChat=onSnapshot(query(collection(db,'chats',chatId,'mensajes'),orderBy('at','desc'),limit(150)),snap=>{
-    if(chatAbierto!==chatId)return;
-    mensajesChat=snap.docs.map(d=>({id:d.id,...d.data({serverTimestamps:'estimate'})})).reverse();
-    msgRenderMensajes();
-    if(msgViendo(chatId)&&msgNoLeido(chatsDB[chatId]))msgMarcarLeido(chatId);
-  },err=>{
-    console.error(err);logError('mensajes-hilo',err&&err.message);
-    const hh=document.getElementById('msgHilo');if(hh)hh.innerHTML='<div class="empty"><p>No se pudieron cargar los mensajes.</p></div>';
-  });
-  msgRender();
-};
-window.msgVolver=function(){
-  chatAbierto=null;chatOtroUid=null;mensajesChat=[];
-  if(unsubMensajesChat){unsubMensajesChat();unsubMensajesChat=null;}
-  msgRender();
-};
-window.msgEnviar=async function(){
-  const inp=document.getElementById('msgTexto');
-  const texto=(inp.value||'').trim();
-  if(!texto||!chatAbierto||!currentUser)return;
-  const yo=msgMiUid(),chatId=chatAbierto,nombre=getDisplayName();
-  inp.value='';msgAjustarAltura(inp);
-  try{
-    const{db,doc,setDoc,addDoc,collection,serverTimestamp}=fb();
-    const envio=addDoc(collection(db,'chats',chatId,'mensajes'),{de:yo,deNombre:nombre,texto:texto.slice(0,2000),at:serverTimestamp()});
-    const meta={tipo:chatId==='todos'?'todos':'dm',ultimoMsg:texto.slice(0,140),ultimoDe:yo,ultimoDeNombre:nombre,ultimoAt:serverTimestamp(),leido:{[yo]:serverTimestamp()}};
-    if(chatId!=='todos')meta.miembros=chatId.split('_');
-    await Promise.all([envio,setDoc(doc(db,'chats',chatId),meta,{merge:true})]);
-    msgNotificarPush(chatId); // push a los que tienen la app cerrada (no bloquea)
-  }catch(e){
-    console.error(e);logError('mensajes-enviar',e&&e.message||String(e));
-    if(!inp.value)inp.value=texto;
-    showToast('⚠️ No se pudo enviar el mensaje','err');
-  }
-};
-function msgAjustarAltura(el){if(!el)return;el.style.height='auto';el.style.height=Math.min(el.scrollHeight,120)+'px';}
-(function(){
-  const inp=document.getElementById('msgTexto');
-  if(!inp)return;
-  inp.addEventListener('input',()=>msgAjustarAltura(inp));
-  inp.addEventListener('keydown',e=>{
-    // En compu: Enter envía y Shift+Enter hace salto de línea. En el celu Enter es salto de línea y se envía con el botón.
-    if(e.key==='Enter'&&!e.shiftKey&&!window.matchMedia('(pointer:coarse)').matches){e.preventDefault();msgEnviar();}
-  });
-})();
-function msgRenderNotifBtn(){if(window.Avisos)window.Avisos.pintarBotonPermiso();}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)msgRender();});
 
 
 // ── PUSH (avisos con la app cerrada) ──

@@ -7,6 +7,7 @@
 // Para activarlo hay que crear un segundo proyecto de Firebase y pegar acá su configuración
 // (ver tools/README-entorno-prueba.md). Mientras FIREBASE_PRUEBA sea null, la app siempre usa los datos reales.
 window.FIREBASE_PRUEBA = null;
+window.FORZAR_PRUEBA = false; // solo true en la copia "stock-scanner-prueba": ahí la app SIEMPRE usa la base de prueba
 /* Ejemplo de cómo queda cuando esté creado:
 window.FIREBASE_PRUEBA = {
   apiKey: "...", authDomain: "stock-scanner-prueba.firebaseapp.com", projectId: "stock-scanner-prueba",
@@ -21,6 +22,7 @@ window.FIREBASE_PRUEBA = {
     if (q === 'real') localStorage.removeItem('ss_entorno');
     pedido = localStorage.getItem('ss_entorno') === 'prueba';
   } catch (e) {}
+  if (window.FORZAR_PRUEBA === true) pedido = true;
   window.ENTORNO_PRUEBA = pedido && !!window.FIREBASE_PRUEBA;
   const sinConfig = pedido && !window.FIREBASE_PRUEBA;
 
@@ -29,7 +31,7 @@ window.FIREBASE_PRUEBA = {
     const b = document.createElement('div');
     b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:100000;padding:6px 10px;text-align:center;font:700 .78rem system-ui,sans-serif;color:#000;background:repeating-linear-gradient(45deg,#ffd400,#ffd400 12px,#fff 12px,#fff 24px);border-top:2px solid #000;';
     b.textContent = window.ENTORNO_PRUEBA
-      ? '🧪 ENTORNO DE PRUEBA · datos de ejemplo · no se envía nada a Mercado Libre · ?entorno=real para volver'
+      ? '🧪 ENTORNO DE PRUEBA · datos de ejemplo · no se envía nada a Mercado Libre' + (window.FORZAR_PRUEBA ? '' : ' · ?entorno=real para volver')
       : '⚠ Pediste el entorno de prueba pero todavía no está configurado: estás usando los datos REALES';
     document.body.appendChild(b);
   });
