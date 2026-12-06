@@ -11,7 +11,10 @@ test('Planilla: los cuadritos y los chips de día filtran la lista y las cuentas
     await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
     await page.evaluate(() => iniciarPlanilla());
     const r = await page.evaluate(() => {
-      const hoy = new Date(Date.now() + 36e5).toISOString(), man = new Date(Date.now() + 26 * 36e5).toISOString(), ayer = new Date(Date.now() - 5 * 36e5).toISOString();
+      // Fechas fijas a mediodía de Buenos Aires (no dependen de la hora a la que corra la prueba)
+      const dia = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+      const mediodia = new Date(dia + 'T12:00:00-03:00').getTime();
+      const hoy = new Date(mediodia).toISOString(), man = new Date(mediodia + 864e5).toISOString(), ayer = new Date(mediodia - 864e5).toISOString();
       Planilla._test.data = [
         { id: 'a', sku: 'A', titulo: 'A', unidades: 2, deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['dep_a'], checked: false, despacho: { expected_date: hoy, logistic_type: 'cross_docking' } },
         { id: 'b', sku: 'B', titulo: 'B', unidades: 1, deposito: '—', sector: '—', sinUbicar: true, depIds: [], checked: false, despacho: { expected_date: man, logistic_type: 'self_service' } },
