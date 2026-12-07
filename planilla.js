@@ -4,6 +4,7 @@
   'use strict';
   let D = null;
   let planillaData = [];
+  let listasData = []; // ventas con la etiqueta ya impresa: salen de la Planilla y se ven en 'Listas para despachar'
   let despachadasData = []; // ventas que MeLi ya marcó en camino (la colecta las escaneó): no van en la Planilla
   let ultimaAct = 0;
   let unsubPlanilla = null;
@@ -21,7 +22,7 @@
   // Comparte la planilla entre todos los aparatos conectados (se sube desde la compu y se ve en el celu).
   API.guardar = async function () {
     if (!D.usuario()) return;
-    try { const { db, doc, setDoc } = D.fb(); await setDoc(doc(db, 'config', 'planilla'), { data: planillaData, despachadas: despachadasData, upd: new Date().toISOString(), por: D.nombre() }); } catch (e) { console.error(e); }
+    try { const { db, doc, setDoc } = D.fb(); await setDoc(doc(db, 'config', 'planilla'), { data: planillaData, listas: listasData, despachadas: despachadasData, upd: new Date().toISOString(), por: D.nombre() }); } catch (e) { console.error(e); }
   };
   function escuchar() {
     try {
@@ -31,6 +32,7 @@
         if (!snap.exists()) return;
         planillaData = snap.data().data || [];
         despachadasData = snap.data().despachadas || [];
+        listasData = snap.data().listas || [];
         API.render();
       });
     } catch (e) { console.error(e); }
@@ -140,7 +142,7 @@
       // Despachadas: solo se guardan los datos para mostrar (el sector se resuelve al dibujar)
       despachadasData=enCamino.map(p=>({sku:String(p.sku||'').trim(),titulo:p.titulo||'',unidades:Number(p.cantidad)||1,ventaId:String(p.pack_id||p.order_id||''),shipmentId:p.shipment_id?String(p.shipment_id):null,fecha:p.fecha||''}));
       if(!pendientes.length){
-        planillaData=[];
+        planillaData=[];listasData=[];
         st.className='ist ok';st.innerHTML=`✅ No hay ventas pendientes en MeLi en este momento${enCamino.length?` · ${enCamino.length} despachadas`:''}`;
         API.guardar();API.render();
         return;
@@ -161,7 +163,7 @@
       // estado (juntada / salida hecha) y su id. Solo las ventas nuevas entran sin marcar.
       const clavePl=r=>[r.ventaId||'',r.sku,r.unidades,r.shipmentId||''].join('|');
       const previas={};
-      (planillaData||[]).forEach(r=>{if(!r.ventaId)return;(previas[clavePl(r)]=previas[clavePl(r)]||[]).push(r);});
+      (planillaData||[]).concat(listasData||[]).forEach(r=>{if(!r.ventaId)return;(previas[clavePl(r)]=previas[clavePl(r)]||[]).push(r);});
       const idsUsados=new Set();
       let conservadas=0;
       out.forEach(r=>{
@@ -174,7 +176,8 @@
         while(idsUsados.has('p'+nid))nid++;
         r.id='p'+nid;idsUsados.add(r.id);
       });
-      planillaData=out;
+      planillaData=out.filter(r=>r.etiqueta!=='impresa'); // en la Planilla queda solo lo que falta imprimir
+      listasData=out.filter(r=>r.etiqueta==='impresa');
       st.className='ist ok';
       const porImp=out.filter(r=>r.etiqueta==='por_imprimir').length;
       st.innerHTML=`✅ <b>${out.length} ventas</b> en la lista (${porImp} por imprimir · ${out.length-porImp} listas para despachar) · ${out.length-conservadas} nuevas · ${conservadas} ya estaban`;
@@ -195,7 +198,7 @@
   async function planillaCargarDespachos(){
     const mi=++_planDespachoN;
     const st=document.getElementById('planillaStatus');
-    const ids=[...new Set(planillaData.filter(r=>!r.despacho).map(r=>r.shipmentId).filter(Boolean))]; // las que ya tienen fecha no se vuelven a pedir
+    const ids=[...new Set(planillaData.concat(listasData).filter(r=>!r.despacho).map(r=>r.shipmentId).filter(Boolean))]; // las que ya tienen fecha no se vuelven a pedir
     if(!ids.length)return;
     const tandas=[];for(let i=0;i<ids.length;i+=20)tandas.push(ids.slice(i,i+20));
     let hechas=0,cambios=false;
@@ -208,7 +211,7 @@
           const rr=await fetch(`${D.workerUrl}/envios/despacho?ids=${t.join(',')}`);
           const dd=await rr.json();
           const info=dd.envios||{};
-          planillaData.forEach(r=>{if(r.shipmentId&&info[r.shipmentId]){r.despacho=info[r.shipmentId];cambios=true;}});
+          planillaData.concat(listasData).forEach(r=>{if(r.shipmentId&&info[r.shipmentId]){r.despacho=info[r.shipmentId];cambios=true;}});
         }catch(e){console.error('despacho',e);}
         hechas++;nota();
       }
@@ -558,10 +561,10 @@
   window.Planilla = {
     iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } },
     escuchar, render: () => API.render && API.render(),
-    listas: () => planillaData.filter(r => r.etiqueta === 'impresa'),
+    listas: () => listasData,
     despachadas: () => despachadasData,
     // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
     refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
-    _test: { guardarCon(f) { API.guardar = f; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    _test: { guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();

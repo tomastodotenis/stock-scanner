@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=8" defer></script>
+  <script src="planilla.js?v=9" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="operador.js?v=3" defer></script>
   <script src="menu.js?v=7" defer></script>
@@ -807,6 +807,23 @@
   <!-- SECTORES -->
   <div class="page" id="page-sectores">
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
+      <div class="card" id="vsBloque" style="display:none;">
+        <h3 style="font-size:.83rem;font-weight:600;margin-bottom:6px;">🧹 Vaciar o borrar sectores</h3>
+        <div style="font-size:.7rem;color:var(--muted);line-height:1.4;margin-bottom:8px;">Escaneá el cartel de un sector (o escribí un pasillo, módulo o ala, ej. 1H-PA o 1A, que suma todos los sectores que empiezan así) para agregarlo a la lista. Podés sumar los que quieras y después vaciarlos o borrarlos juntos.</div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;">
+          <select id="vsDep" class="inp" style="flex:none;width:auto;min-width:130px;"></select>
+          <input id="vsScan" type="text" class="inp" style="flex:1;min-width:140px;" placeholder="Código o nombre del sector…" autocomplete="off" />
+          <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(vsAgregar)" title="Escanear">📷</button>
+          <button class="btn btn-primary btn-sm" onclick="vsAgregar(document.getElementById('vsScan').value)">Agregar</button>
+        </div>
+        <div id="vsLista" style="margin-top:8px;"></div>
+        <div style="display:flex;gap:7px;margin-top:8px;flex-wrap:wrap;">
+          <button class="btn btn-danger btn-sm" style="flex:1;justify-content:center;" onclick="vsVaciar()">🧹 Vaciar stock</button>
+          <button class="btn btn-danger btn-sm" style="flex:1;justify-content:center;" onclick="vsBorrar()">🗑 Borrar sector</button>
+          <button class="btn btn-ghost btn-sm" onclick="vsSel=[];vsRender()">Limpiar lista</button>
+        </div>
+        <div style="font-size:.66rem;color:var(--muted);margin-top:6px;line-height:1.4;"><b>Vaciar stock:</b> deja en 0 todos los productos del sector (queda en el Historial) y los saca del sector; el sector sigue existiendo. <b>Borrar sector:</b> elimina el sector; sus productos conservan el stock pero quedan sin sector. Al vaciar, se le avisa a MeLi el stock que queda de cada producto (si la sincronización está prendida); al borrar no.</div>
+      </div>
       <div class="card">
         <h3 style="font-size:.83rem;font-weight:600;margin-bottom:9px;">➕ Nuevo sector</h3>
         <div style="display:flex;gap:7px;">
@@ -1270,6 +1287,15 @@
           <input type="search" id="vmBuscar" class="inp" placeholder="Buscar producto, SKU, código, sector o Nº de venta..." autocomplete="off" oninput="vmRender()" />
           <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(vmBuscarCodigo)" title="Escanear">📷</button>
         </div>
+        <div style="display:flex;gap:7px;padding:8px 12px;border-bottom:1px solid var(--border);">
+          <select id="vmDep" class="inp" style="flex:1;min-width:0;" onchange="vmRender()"><option value="">Todos los depósitos</option></select>
+          <select id="vmOrden" class="inp" style="flex:1;min-width:0;" onchange="vmRender()" title="Orden de la lista">
+            <option value="">Orden: más nuevas</option>
+            <option value="sector">Orden: por sector</option>
+            <option value="dep_sector">Orden: depósito y sector</option>
+            <option value="titulo">Orden: por título</option>
+          </select>
+        </div>
         <div id="vmChips" style="display:flex;flex-wrap:wrap;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);"></div>
         <div id="vmList"><div class="empty"><div class="icon">🛒</div><p>Sin ventas recientes.</p></div></div>
       </div>
@@ -1563,7 +1589,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120182';
+const APP_BUILD = '2026120186';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2258,7 +2284,7 @@ window.switchTab=function(name){
   }catch(e){}
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
   if(name==='stock')renderStock();
-  if(name==='sectores'){renderSectores();updateSecSelects();}
+  if(name==='sectores'){renderSectores();updateSecSelects();if(isAdmin)vsRender();}
   if(name==='empleados'){renderEmpleados();}
   if(name==='traslados')updateTrasladoSels();
   if(name==='alertas')renderAlertas();
@@ -3189,6 +3215,106 @@ window.eliminarSector=async function(id){
   if(sectorActivo===id){sectorActivo=null;updateSecBadge();}
   await fbSaveSectores();await fbSaveStock();
   renderSectores();updateSecSelects();updateTrasladoSels();showToast('Sector eliminado','ok');
+};
+
+// ── VACIAR / BORRAR SECTORES (administrador) ──
+// Se escanea el cartel de un sector (o de un pasillo) y se arma una lista; después se vacían o se borran juntos.
+let vsSel=[]; // [{depId,id}]
+function vsProductos(x){
+  const sm=sectorMapDB[x.depId]||{}, stk=stockDB[x.depId]||{};
+  return Object.keys(sm).filter(k=>sm[k]===x.id).map(k=>({key:k,qty:stk[k]||0}));
+}
+window.vsRender=function(){
+  const sel=document.getElementById('vsDep'),box=document.getElementById('vsLista');
+  if(!sel||!box)return;
+  const ids=Object.keys(depositos||{});
+  const actual=sel.value||depActivo||(ids[0]||'');
+  sel.innerHTML=ids.map(d=>`<option value="${d}">${_esc((depositos[d]||{}).nombre||d)}</option>`).join('')+(ids.length>1?'<option value="*">Todos los depósitos</option>':'');
+  sel.value=[...sel.options].some(o=>o.value===actual)?actual:(ids[0]||'');
+  if(!vsSel.length){box.innerHTML='<div style="font-size:.74rem;color:var(--muted);">Todavía no agregaste ningún sector.</div>';return;}
+  let tp=0,tu=0;
+  const filas=vsSel.map((x,i)=>{
+    const sec=(sectoresDB[x.depId]||{})[x.id]; if(!sec)return '';
+    const pr=vsProductos(x), un=pr.reduce((a,p)=>a+p.qty,0); tp+=pr.length; tu+=un;
+    return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);font-size:.78rem;">
+      <div style="flex:1;"><b>📍 ${_esc(sec.nombre)}</b> <span style="color:var(--muted);">· ${_esc((depositos[x.depId]||{}).nombre||x.depId)} · ${pr.length} productos · ${un} u.</span></div>
+      <button class="btn btn-ghost btn-sm" onclick="vsSel.splice(${i},1);vsRender()">✕</button></div>`;
+  }).join('');
+  box.innerHTML=filas+`<div style="font-size:.76rem;margin-top:6px;"><b>${vsSel.length}</b> sectores · <b>${tp}</b> productos · <b>${tu}</b> unidades</div>`;
+};
+window.vsAgregar=function(code){
+  if(!isAdmin){showToast('Solo el administrador puede hacer esto','err');return;}
+  code=normCodigoEscaneado(code);if(!code)return;
+  const dsel=document.getElementById('vsDep')?.value||depActivo;
+  const deps=dsel==='*'?Object.keys(sectoresDB):[dsel];
+  const C=code.toUpperCase();
+  const hallados=[];
+  deps.forEach(depId=>Object.values(sectoresDB[depId]||{}).forEach(sec=>{
+    const nom=String(sec.nombre).toUpperCase();
+    if(String(sec.codigo||'').toUpperCase()===C||nom===C)hallados.push({depId,id:sec.id});
+  }));
+  // Sin coincidencia exacta: pasillo (1H-PA), módulo o ala (1A) → todos los sectores que empiezan con ese código
+  if(!hallados.length){
+    deps.forEach(depId=>Object.values(sectoresDB[depId]||{}).forEach(sec=>{
+      if(String(sec.nombre).toUpperCase().startsWith(C+'-'))hallados.push({depId,id:sec.id});
+    }));
+  }
+  if(!hallados.length){showToast('No se encontró ningún sector con ese código','err');return;}
+  let nuevos=0;
+  hallados.forEach(h=>{if(!vsSel.some(x=>x.depId===h.depId&&x.id===h.id)){vsSel.push(h);nuevos++;}});
+  playBeep(true);vibrateDevice(true);
+  const inp=document.getElementById('vsScan');if(inp)inp.value='';
+  vsRender();
+  showToast(nuevos?`Agregado${nuevos>1?'s':''}: ${nuevos} sector${nuevos>1?'es':''}`:'Ya estaba en la lista','ok');
+};
+document.getElementById('vsScan')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();vsAgregar(e.target.value);}});
+window.vsVaciar=async function(){
+  if(!isAdmin||!vsSel.length)return;
+  let tp=0,tu=0;vsSel.forEach(x=>{const pr=vsProductos(x);tp+=pr.length;tu+=pr.reduce((a,p)=>a+p.qty,0);});
+  if(!confirm(`¿VACIAR el stock de ${vsSel.length} sector(es)?\n\nSe ponen en 0 ${tp} productos (${tu} unidades) y se sacan del sector. Queda registrado en el Historial y se le avisa a MeLi el nuevo stock (si la sincronización está prendida).\nNo se puede deshacer.`))return;
+  const prev=depActivo, movs=[], tocados=new Set(), avisar=[];
+  for(const x of vsSel){
+    const sec=(sectoresDB[x.depId]||{})[x.id]; if(!sec)continue;
+    for(const p of vsProductos(x)){
+      if(p.qty>0){
+        if(catalog[p.key])avisar.push({key:p.key,entry:catalog[p.key],dep:x.depId});
+        depActivo=x.depId; // makeMov toma de acá el depósito y el sector
+        const entry=catalog[p.key]||{name:p.key,sku:p.key,talle:''};
+        movs.push(makeMov(p.key,entry,'ajuste',p.qty,'Vaciado de sector '+sec.nombre,{ajusteDetalle:`${p.qty} → 0`,qtySigno:'-'}));
+        depActivo=prev;
+        delete stockDB[x.depId][p.key];
+      }
+      delete sectorMapDB[x.depId][p.key];
+    }
+    tocados.add(x.depId);
+  }
+  depActivo=prev;
+  for(const m of movs)fbAddMov(m);
+  for(const d of tocados)await fbSaveStock(d);
+  // Aviso a MeLi escalonado (uno cada 0,5 s) para no mandar cientos de pedidos juntos
+  avisar.forEach((a,i)=>setTimeout(()=>pushStockToMeli(a.key,a.entry,a.dep),i*500));
+  vsSel=[];vsRender();
+  try{updateHeader();renderStock();renderSectores();}catch(_){}
+  showToast(`✅ Sectores vaciados (${movs.length} productos con stock)`,'ok');
+};
+window.vsBorrar=async function(){
+  if(!isAdmin||!vsSel.length)return;
+  if(!confirm(`¿BORRAR ${vsSel.length} sector(es)?\n\nLos productos conservan su stock pero quedan sin sector. No se puede deshacer.`))return;
+  const prev=depActivo, tocados=new Set();
+  for(const x of vsSel){
+    const secs=sectoresDB[x.depId]; if(!secs||!secs[x.id])continue;
+    const sm=sectorMapDB[x.depId]||{};
+    Object.keys(sm).forEach(k=>{if(sm[k]===x.id)delete sm[k];});
+    delete secs[x.id];
+    if(unicoIds(x.depId).includes(x.id))sectorUnicoDB[x.depId]=unicoIds(x.depId).filter(i=>i!==x.id);
+    if(prev===x.depId&&sectorActivo===x.id){sectorActivo=null;updateSecBadge();}
+    tocados.add(x.depId);
+  }
+  for(const d of tocados){depActivo=d;await fbSaveSectores();await fbSaveStock(d);}
+  depActivo=prev;
+  vsSel=[];vsRender();
+  try{renderSectores();updateSecSelects();updateTrasladoSels();renderStock();}catch(_){}
+  showToast('Sectores borrados','ok');
 };
 window.editarSector=async function(id){
   const secs=getSectores();
@@ -4888,7 +5014,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5317,7 +5443,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -6998,8 +7124,29 @@ window.vmRender=function(){
       ch.innerHTML=(btnDia+btnTipo)||'<span style="font-size:.72rem;color:var(--muted);">Fechas y tipos de envío: cargando…</span>';
     }
   }
-  const filas=todas.filter(f=>(!q||vmCoincide(f,q))&&(vmModo==='despachadas'||((vmTipo==='todos'||f.tipo===vmTipo)&&(vmDia==='todos'||f.dia===vmDia))));
+  // Depósito: se arma con los depósitos donde están los productos de la lista
+  const selDep=document.getElementById('vmDep');
+  if(selDep){
+    const deps=[...new Set(todas.map(f=>(vmUbicacion(f)||{}).dep).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+    const actual=selDep.value;
+    selDep.innerHTML='<option value="">Todos los depósitos</option>'+deps.map(d=>`<option value="${_esc(d)}">${_esc(d)}</option>`).join('')+(todas.some(f=>!vmUbicacion(f))?'<option value="__sin">Sin sector asignado</option>':'');
+    selDep.value=[...selDep.options].some(o=>o.value===actual)?actual:'';
+  }
+  const depSel=selDep?selDep.value:'';
+  const filas=todas.filter(f=>{
+    if(!depSel)return true;
+    const u=vmUbicacion(f);
+    return depSel==='__sin'?!u:(u&&u.dep===depSel);
+  }).filter(f=>(!q||vmCoincide(f,q))&&(vmModo==='despachadas'||((vmTipo==='todos'||f.tipo===vmTipo)&&(vmDia==='todos'||f.dia===vmDia))));
   const vacio=vmModo==='despachadas'?'Todavía no hay ventas despachadas.':'No hay ventas listas para despachar.';
+  const ord=document.getElementById('vmOrden')?.value||'';
+  if(ord){
+    const col=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
+    const nom=f=>{const e=catalog[f.sku];return (e&&e.name)||f.titulo||f.sku||'';};
+    const sec=f=>{const u=vmUbicacion(f);return u?u.sector:'\uffff';};
+    const dep=f=>{const u=vmUbicacion(f);return u?u.dep:'\uffff';};
+    filas.sort((a,b)=>ord==='titulo'?col.compare(nom(a),nom(b)):ord==='sector'?(col.compare(sec(a),sec(b))||col.compare(nom(a),nom(b))):(col.compare(dep(a),dep(b))||col.compare(sec(a),sec(b))||col.compare(nom(a),nom(b))));
+  }
   box.innerHTML=filas.length?filas.map(vmFilaHtml).join(''):(q?'<div class="empty"><div class="icon">🔍</div><p>Ninguna venta coincide con la búsqueda.</p></div>':`<div class="empty"><div class="icon">${vmModo==='despachadas'?'🚚':'🛒'}</div><p>${vacio}</p></div>`);
 };
 function vmNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();}

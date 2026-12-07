@@ -15,11 +15,11 @@ test('Ventas MeLi › Listas para despachar y Despachadas: salen de lo que infor
         K2: { name: 'Joma Set S2543 Marino', sku: 'JOM-S2543', barcode: 'K2', talle: 'M', canonical: 'K2' },
       };
       const fila = (id, sku, et, venta) => ({ id, unidades: 1, sku, titulo: sku, deposito: 'Soler', sector: 'x', etiqueta: et, ventaId: venta, fecha: ahora, checked: false, salidaHecha: false });
-      Planilla._test.data = [
+      Planilla._test.listas = [
         { ...fila('a', 'K1', 'impresa', '2000011112222'), despacho: { logistic_type: 'self_service', expected_date: new Date().toISOString() } },
         fila('b', 'K2', 'impresa', '2000033334444'),
-        fila('c', 'K2', 'por_imprimir', '2000055556666'),
       ];
+      Planilla._test.data = [fila('c', 'K2', 'por_imprimir', '2000055556666')];
       Planilla._test.despachadas = [{ sku: 'K1', titulo: 'Saucony', unidades: 2, ventaId: '2000077778888', fecha: ahora }];
       switchTab('planilla');
       const antes = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, lista: getComputedStyle(document.getElementById('sub-ventas')).display };
@@ -40,16 +40,27 @@ test('Ventas MeLi › Listas para despachar y Despachadas: salen de lo que infor
       vmFiltroDia('hoy'); const soloHoy = filas();
       vmFiltroDia('sin'); const soloSin = filas();
       vmFiltroDia('sin');
+      const optsDep = [...document.querySelectorAll('#vmDep option')].map(o => o.textContent);
+      document.getElementById('vmDep').value = 'Soler'; vmRender(); const enSoler = filas();
+      document.getElementById('vmDep').value = '__sin'; vmRender(); const sinSector = filas();
+      document.getElementById('vmDep').value = ''; 
+      document.getElementById('vmOrden').value = 'titulo'; vmRender();
+      const porTitulo = [...document.querySelectorAll('#vmList .rname')].map(d => d.textContent);
+      document.getElementById('vmOrden').value = ''; vmRender();
       vmSub('despachadas');
       const desp = { filas: n(''), venta: n('77778888'), nada: n('33334444') };
       document.getElementById('vmBuscar').value = ''; vmRender();
       vmSub('planilla');
       const vuelve = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, lista: getComputedStyle(document.getElementById('sub-ventas')).display };
-      return { diasChips, soloHoy, soloSin, tipos, flexTxt, soloFlex, otraVez, antes, rotulos, sinTilde, listas, textoSector, desp, vuelve };
+      return { optsDep, enSoler, sinSector, porTitulo, diasChips, soloHoy, soloSin, tipos, flexTxt, soloFlex, otraVez, antes, rotulos, sinTilde, listas, textoSector, desp, vuelve };
     });
     assert.deepEqual(r.antes, { planilla: 'flex', lista: 'none' }, 'al entrar se ve la Planilla');
     assert.deepEqual(r.rotulos, { tab: '🛍️ Ventas MeLi (2)', listas: '🛒 Listas para despachar (2)', desp: '🚚 Despachadas (1)' });
     assert.deepEqual(r.tipos, ['Para hoy (1)', 'Sin fecha (1)', '⚡ Flex (1)']);
+    assert.deepEqual(r.optsDep, ['Todos los depósitos', 'Soler', 'Sin sector asignado']);
+    assert.equal(r.enSoler, 1);
+    assert.equal(r.sinSector, 1);
+    assert.deepEqual(r.porTitulo, ['Joma Set S2543 Marino', 'Saucony Triumph 23 Gris']);
     assert.equal(r.soloHoy, 1);
     assert.equal(r.soloSin, 1);
     assert.equal(r.flexTxt, true);
