@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=7" defer></script>
+  <script src="planilla.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="operador.js?v=3" defer></script>
   <script src="menu.js?v=7" defer></script>
@@ -1270,6 +1270,7 @@
           <input type="search" id="vmBuscar" class="inp" placeholder="Buscar producto, SKU, código, sector o Nº de venta..." autocomplete="off" oninput="vmRender()" />
           <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(vmBuscarCodigo)" title="Escanear">📷</button>
         </div>
+        <div id="vmChips" style="display:flex;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);overflow-x:auto;white-space:nowrap;"></div>
         <div id="vmList"><div class="empty"><div class="icon">🛒</div><p>Sin ventas recientes.</p></div></div>
       </div>
 
@@ -1562,7 +1563,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120180';
+const APP_BUILD = '2026120181';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2280,7 +2281,8 @@ function switchSub(name){
   if(name==='movs')renderMovList();
 }
 // Ventas MeLi: dos partes, la Planilla de búsqueda y lo vendido para preparar.
-let vmModo='ventas';
+let vmModo='ventas', vmTipo='todos'; // vmTipo: todos | flex | colecta | otros
+window.vmFiltroTipo=k=>{vmTipo=(vmTipo===k)?'todos':k;vmRender();};
 window.vmSub=function(name){
   document.querySelectorAll('.stab[data-vsub]').forEach(t=>t.classList.toggle('active',t.dataset.vsub===name));
   const pl=document.getElementById('vmsub-planilla');if(pl)pl.style.display=name==='planilla'?'flex':'none';
@@ -6930,10 +6932,12 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // Ya no se lee ventasMeli de Firestore: las listas salen de lo que MeLi informa (Planilla.listas / Planilla.despachadas).
 function fbListenVentasMeli(){}
 function stopVentasMeli(){vmActualizarBadge();}
+function vmTipoEnvio(d){const t=d&&d.logistic_type;return t==='self_service'?'flex':t==='cross_docking'?'colecta':t?'otros':'';}
+const VM_TIPOS={flex:'⚡ Flex',colecta:'🚚 Colecta',otros:'📦 Otros'};
 function vmFilas(modo){
   if(!window.Planilla)return [];
   const src=(modo||vmModo)==='despachadas'?window.Planilla.despachadas():window.Planilla.listas();
-  return src.map(r=>({orderId:r.ventaId||'',sku:r.sku,titulo:r.titulo,qty:Number(r.unidades)||1,fecha:r.fecha||'',despacho:r.despacho||null}));
+  return src.map(r=>({orderId:r.ventaId||'',sku:r.sku,titulo:r.titulo,qty:Number(r.unidades)||1,fecha:r.fecha||'',despacho:r.despacho||null,tipo:vmTipoEnvio(r.despacho)}));
 }
 window.vmActualizarBadge=function(){
   const n=vmFilas('ventas').length, d=vmFilas('despachadas').length;
@@ -6962,9 +6966,10 @@ function vmFilaHtml(f){
   const donde=ub?` · ${_esc(ub.dep)}${ub.dep?' · ':''}Sector ${_esc(ub.sector)}`:' · sin sector asignado';
   const fecha=f.fecha?new Date(f.fecha).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
   const link=f.orderId?`<a href="https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(f.orderId)}/detalle" target="_blank" rel="noopener" style="color:var(--blue-text);text-decoration:none;">${_esc(f.orderId)}</a>`:'';
+  const tipoTxt=f.tipo?`<b>${VM_TIPOS[f.tipo]}</b> · `:'';
   return `<div class="stbl-row" style="grid-template-columns:1fr;">
     <div><div class="rname">${_esc(titulo)}</div>
-    <div class="rsku" style="font-family:inherit;">Vendió ${f.qty}${talle}${vmModo==='despachadas'?'':donde}</div>
+    <div class="rsku" style="font-family:inherit;">${vmModo==='despachadas'?'':tipoTxt}Vendió ${f.qty}${talle}${vmModo==='despachadas'?'':donde}</div>
     <div class="rsku">${_esc(fecha)}${fecha&&link?' · ':''}${link?'orden '+link:''}</div></div></div>`;
 }
 window.vmRender=function(){
@@ -6972,7 +6977,16 @@ window.vmRender=function(){
   if(!box||document.getElementById('sub-ventas')?.style.display==='none')return;
   const q=vmNorm(document.getElementById('vmBuscar')?.value||'');
   const todas=vmFilas();
-  const filas=todas.filter(f=>!q||vmCoincide(f,q));
+  const ch=document.getElementById('vmChips');
+  if(ch){
+    if(vmModo==='despachadas'){ch.style.display='none';}
+    else{
+      ch.style.display='flex';
+      const n=k=>todas.filter(f=>f.tipo===k).length;
+      ch.innerHTML=['flex','colecta','otros'].filter(k=>n(k)||vmTipo===k).map(k=>`<button class="btn btn-sm ${vmTipo===k?'btn-primary':'btn-ghost'}" onclick="vmFiltroTipo('${k}')">${VM_TIPOS[k]} (${n(k)})</button>`).join('')||'<span style="font-size:.72rem;color:var(--muted);">Tipo de envío: cargando…</span>';
+    }
+  }
+  const filas=todas.filter(f=>(!q||vmCoincide(f,q))&&(vmModo==='despachadas'||vmTipo==='todos'||f.tipo===vmTipo));
   const vacio=vmModo==='despachadas'?'Todavía no hay ventas despachadas.':'No hay ventas listas para despachar.';
   box.innerHTML=filas.length?filas.map(vmFilaHtml).join(''):(q?'<div class="empty"><div class="icon">🔍</div><p>Ninguna venta coincide con la búsqueda.</p></div>':`<div class="empty"><div class="icon">${vmModo==='despachadas'?'🚚':'🛒'}</div><p>${vacio}</p></div>`);
 };

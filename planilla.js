@@ -216,7 +216,7 @@
     await Promise.all([worker(),worker(),worker(),worker()]);
     if(_planDespachoN!==mi)return;
     if(st)st.innerHTML='✅ Lista lista · fechas de despacho al día';
-    if(cambios){renderPlanilla();API.guardar();}
+    if(cambios){API.render();API.guardar();}
   }
   
   // Devuelve las filas de la planilla que coinciden con el buscador y el depósito elegidos
