@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirApp } from './harness.mjs';
 
-test('Ventas MeLi › Para preparar: el buscador filtra por nombre, SKU, código escaneado, sector y Nº de venta (incluye preparados)', async () => {
+test('Ventas MeLi › Listas para despachar y Despachadas: salen de lo que informa MeLi, con buscador', async () => {
   const { page, errores, cerrar } = await abrirApp();
   try {
     const r = await page.evaluate(() => {
@@ -14,33 +14,37 @@ test('Ventas MeLi › Para preparar: el buscador filtra por nombre, SKU, código
         K1: { name: 'Saucony Triumph 23 Gris', sku: 'SAU-T23', barcode: 'K1', talle: '42', canonical: 'K1' },
         K2: { name: 'Joma Set S2543 Marino', sku: 'JOM-S2543', barcode: 'K2', talle: 'M', canonical: 'K2' },
       };
-      vmDB = {
-        v1: { id: 'v1', orderId: '2000011112222', aplicado: true, fecha: ahora, depId: 'dep_s', items: [{ key: 'K1', sku: 'SAU-T23', qty: 1, antes: 2, despues: 1 }] },
-        v2: { id: 'v2', orderId: '2000033334444', aplicado: true, fecha: ahora, depId: 'dep_s', preparados: { 0: { por: 'x' } }, items: [{ key: 'K2', sku: 'JOM-S2543', qty: 1, antes: 1, despues: 0 }] },
-      };
+      const fila = (id, sku, et, venta) => ({ id, unidades: 1, sku, titulo: sku, deposito: 'Soler', sector: 'x', etiqueta: et, ventaId: venta, fecha: ahora, checked: false, salidaHecha: false });
+      Planilla._test.data = [
+        fila('a', 'K1', 'impresa', '2000011112222'),
+        fila('b', 'K2', 'impresa', '2000033334444'),
+        fila('c', 'K2', 'por_imprimir', '2000055556666'),
+      ];
+      Planilla._test.despachadas = [{ sku: 'K1', titulo: 'Saucony', unidades: 2, ventaId: '2000077778888', fecha: ahora }];
       switchTab('planilla');
-      const antes = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, preparar: getComputedStyle(document.getElementById('sub-ventas')).display };
-      vmSub('ventas');
+      const antes = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, lista: getComputedStyle(document.getElementById('sub-ventas')).display };
       vmActualizarBadge();
-      const lugar = { enPlanilla: !!document.querySelector('#page-planilla #sub-ventas'), enStock: !!document.querySelector('#page-stock #sub-ventas, #page-stock #stabVentas'),
-        tab: document.querySelector('.tab[data-tab="planilla"]').textContent, stock: document.querySelector('.tab[data-tab="stock"]').textContent,
-        sub: document.getElementById('stabVentas').textContent, planillaOculta: getComputedStyle(document.getElementById('vmsub-planilla')).display === 'none' };
-      vmSub('planilla');
-      const vuelve = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, preparar: getComputedStyle(document.getElementById('sub-ventas')).display };
+      const rotulos = { tab: document.querySelector('.tab[data-tab="planilla"]').textContent, listas: document.getElementById('stabVentas').textContent, desp: document.getElementById('stabDesp').textContent };
       vmSub('ventas');
-      const n = q => { document.getElementById('vmBuscar').value = q; vmRender(); return document.querySelectorAll('#vmList [onclick^="vmMarcar"], #vmList span').length ? [...document.querySelectorAll('#vmList > div')].filter(d => !d.classList.contains('empty')).length : 0; };
-      return { antes, lugar, vuelve, todos: n(''), nombre: n('triumph gris'), sku: n('jom-s2543'), codigo: n('K1'), sector: n('1a-e2'), venta: n('33334444'), nada: n('adidas') };
+      const filas = () => [...document.querySelectorAll('#vmList > div')].filter(d => !d.classList.contains('empty')).length;
+      const n = q => { document.getElementById('vmBuscar').value = q; vmRender(); return filas(); };
+      const sinTilde = !document.querySelector('#vmList button');
+      const listas = { todos: n(''), nombre: n('triumph gris'), sku: n('joma'), codigo: n('K1'), sector: n('1a-e2'), venta: n('33334444'), porImprimir: n('55556666'), nada: n('adidas') };
+      const textoSector = (document.getElementById('vmBuscar').value = '', vmRender(), document.getElementById('vmList').textContent.includes('Sector 1A-E2'));
+      vmSub('despachadas');
+      const desp = { filas: n(''), venta: n('77778888'), nada: n('33334444') };
+      document.getElementById('vmBuscar').value = ''; vmRender();
+      vmSub('planilla');
+      const vuelve = { planilla: getComputedStyle(document.getElementById('vmsub-planilla')).display, lista: getComputedStyle(document.getElementById('sub-ventas')).display };
+      return { antes, rotulos, sinTilde, listas, textoSector, desp, vuelve };
     });
-    assert.deepEqual(r.antes, { planilla: 'flex', preparar: 'none' }, 'al entrar se ve la Planilla');
-    assert.deepEqual(r.lugar, { enPlanilla: true, enStock: false, tab: '🛍️ Ventas MeLi (1)', stock: '📋 Stock', sub: '🛒 Para preparar (1)', planillaOculta: true });
-    assert.deepEqual(r.vuelve, { planilla: 'flex', preparar: 'none' });
-    assert.equal(r.todos, 1, 'sin búsqueda: solo los no preparados');
-    assert.equal(r.nombre, 1);
-    assert.equal(r.sku, 1, 'encuentra también los preparados');
-    assert.equal(r.codigo, 1);
-    assert.equal(r.sector, 1);
-    assert.equal(r.venta, 1);
-    assert.equal(r.nada, 0);
+    assert.deepEqual(r.antes, { planilla: 'flex', lista: 'none' }, 'al entrar se ve la Planilla');
+    assert.deepEqual(r.rotulos, { tab: '🛍️ Ventas MeLi (2)', listas: '🛒 Listas para despachar (2)', desp: '🚚 Despachadas (1)' });
+    assert.equal(r.sinTilde, true, 'sin botón de preparado');
+    assert.deepEqual(r.listas, { todos: 2, nombre: 1, sku: 1, codigo: 1, sector: 1, venta: 1, porImprimir: 0, nada: 0 });
+    assert.equal(r.textoSector, true, 'muestra el sector');
+    assert.deepEqual(r.desp, { filas: 1, venta: 1, nada: 0 });
+    assert.deepEqual(r.vuelve, { planilla: 'flex', lista: 'none' });
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });

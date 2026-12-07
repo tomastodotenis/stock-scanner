@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=6" defer></script>
+  <script src="planilla.js?v=7" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="operador.js?v=3" defer></script>
   <script src="menu.js?v=7" defer></script>
@@ -1183,7 +1183,8 @@
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
       <div class="stabs">
         <div class="stab active" data-vsub="planilla" onclick="vmSub('planilla')">📄 Planilla</div>
-        <div class="stab" data-vsub="ventas" id="stabVentas" onclick="vmSub('ventas')">🛒 Para preparar</div>
+        <div class="stab" data-vsub="ventas" id="stabVentas" onclick="vmSub('ventas')">🛒 Listas para despachar</div>
+        <div class="stab" data-vsub="despachadas" id="stabDesp" onclick="vmSub('despachadas')">🚚 Despachadas</div>
       </div>
       <div id="vmsub-planilla" style="display:flex;flex-direction:column;gap:11px;">
 
@@ -1262,8 +1263,8 @@
       </div>
       <div id="sub-ventas" style="display:none;" class="stbl">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
-          <span>Lo que se vendió en MeLi y se descontó de la app (últimos 3 días), con el sector donde estaba.</span>
-          <label style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="vmVerPrep" onchange="vmRender()"> Ver preparados</label>
+          <span id="vmAyuda">Ventas con la etiqueta ya impresa en MeLi, con el sector donde está cada producto.</span>
+          <button class="btn btn-ghost btn-sm" onclick="vmActualizar()" title="Actualizar desde MeLi">🔄</button>
         </div>
         <div style="display:flex;gap:7px;padding:8px 12px;border-bottom:1px solid var(--border);">
           <input type="search" id="vmBuscar" class="inp" placeholder="Buscar producto, SKU, código, sector o Nº de venta..." autocomplete="off" oninput="vmRender()" />
@@ -1561,7 +1562,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120179';
+const APP_BUILD = '2026120180';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2263,7 +2264,7 @@ window.switchTab=function(name){
   if(name==='traslados'){updateTrasladoSels();resetTraslado();}
   if(name==='promos')renderPromos();
   if(name==='ranking'){loadRanking();}
-  if(name==='planilla'){renderPlanilla();vmRender();}
+  if(name==='planilla'){renderPlanilla();vmRender();if(window.Planilla)window.Planilla.refrescar();}
   if(name==='auditoria')renderAuditoria();
   if(name==='meli')renderMeliTab();
   if(name==='deposito')renderDeposito();
@@ -2279,11 +2280,18 @@ function switchSub(name){
   if(name==='movs')renderMovList();
 }
 // Ventas MeLi: dos partes, la Planilla de búsqueda y lo vendido para preparar.
+let vmModo='ventas';
 window.vmSub=function(name){
   document.querySelectorAll('.stab[data-vsub]').forEach(t=>t.classList.toggle('active',t.dataset.vsub===name));
   const pl=document.getElementById('vmsub-planilla');if(pl)pl.style.display=name==='planilla'?'flex':'none';
-  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=name==='ventas'?'':'none';
-  if(name==='ventas')vmRender();
+  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=name==='planilla'?'none':'';
+  if(name!=='planilla'){
+    vmModo=name;
+    const ay=document.getElementById('vmAyuda');
+    if(ay)ay.textContent=name==='despachadas'?'Ventas que la colecta o el correo ya escaneó (en camino), de los últimos 3 días.':'Ventas con la etiqueta ya impresa en MeLi, con el sector donde está cada producto.';
+    vmRender();
+  }
+  if(window.Planilla)window.Planilla.refrescar(); // al entrar se actualiza solo (máx. 1 vez por minuto)
 };
 
 // ── IndexedDB (catálogo grande; localStorage tiene poco espacio) ──
@@ -6919,116 +6927,67 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // ── VENTAS MELI PARA PREPARAR ──
 // El Worker descuenta del depósito (Soler) cada venta de MeLi y la anota en ventasMeli/{orden}.
 // Acá se muestran esas ventas aunque el producto haya quedado en 0 (y por eso ya no figure en "Saldo actual").
-let vmDB={}, unsubVentasMeli=null;
-const VM_DIAS=3;
-function fbListenVentasMeli(){
-  stopVentasMeli();
-  try{
-    const{db,collection,query,orderBy,limit,onSnapshot}=fb();
-    unsubVentasMeli=onSnapshot(query(collection(db,'ventasMeli'),orderBy('fecha','desc'),limit(40)),snap=>{
-      snap.docChanges().forEach(ch=>{
-        if(ch.type==='removed'){delete vmDB[ch.doc.id];return;}
-        vmDB[ch.doc.id]={id:ch.doc.id,...ch.doc.data()};
-      });
-      vmActualizarBadge();
-      vmRender();
-    });
-  }catch(e){console.error(e);}
+// Ya no se lee ventasMeli de Firestore: las listas salen de lo que MeLi informa (Planilla.listas / Planilla.despachadas).
+function fbListenVentasMeli(){}
+function stopVentasMeli(){vmActualizarBadge();}
+function vmFilas(modo){
+  if(!window.Planilla)return [];
+  const src=(modo||vmModo)==='despachadas'?window.Planilla.despachadas():window.Planilla.listas();
+  return src.map(r=>({orderId:r.ventaId||'',sku:r.sku,titulo:r.titulo,qty:Number(r.unidades)||1,fecha:r.fecha||'',despacho:r.despacho||null}));
 }
-function stopVentasMeli(){
-  try{if(unsubVentasMeli)unsubVentasMeli();}catch(e){}
-  unsubVentasMeli=null;vmDB={};vmActualizarBadge();
-}
-// Una fila por producto vendido (y por renglón sin SKU), solo de ventas aplicadas, no canceladas y de los últimos días.
-function vmFilas(){
-  const desde=Date.now()-VM_DIAS*86400000, out=[];
-  Object.values(vmDB).forEach(v=>{
-    if(!v.aplicado||v.revertida)return;
-    const t=Date.parse(v.fecha||'');
-    if(!t||t<desde)return;
-    const prep=v.preparados||{};
-    (v.items||[]).forEach((it,i)=>out.push({vid:v.id,idx:String(i),t,orderId:v.orderId,depId:v.depId,it,sinSku:false,prep:!!prep[i]}));
-    (v.sin_sku||[]).forEach((it,i)=>out.push({vid:v.id,idx:'s'+i,t,orderId:v.orderId,depId:v.depId,it,sinSku:true,prep:!!prep['s'+i]}));
-  });
-  out.sort((a,b)=>(a.prep-b.prep)||(b.t-a.t));
-  return out;
-}
-function vmActualizarBadge(){
-  const n=vmFilas().filter(f=>!f.prep).length;
+window.vmActualizarBadge=function(){
+  const n=vmFilas('ventas').length, d=vmFilas('despachadas').length;
   const tab=document.querySelector('.tab[data-tab="planilla"]');
   if(tab)tab.textContent=n?`🛍️ Ventas MeLi (${n})`:'🛍️ Ventas MeLi';
   const st=document.getElementById('stabVentas');
-  if(st)st.textContent=n?`🛒 Para preparar (${n})`:'🛒 Para preparar';
+  if(st)st.textContent=n?`🛒 Listas para despachar (${n})`:'🛒 Listas para despachar';
+  const sd=document.getElementById('stabDesp');
+  if(sd)sd.textContent=d?`🚚 Despachadas (${d})`:'🚚 Despachadas';
+};
+// Sector donde está el producto (en cualquier depósito): se busca por el código del catálogo, no por stock.
+function vmUbicacion(f){
+  const e=catalog[f.sku]||null, key=e?e.canonical:f.sku;
+  for(const depId of Object.keys(sectorMapDB||{})){
+    const secId=(sectorMapDB[depId]||{})[key];
+    const sec=secId&&(sectoresDB[depId]||{})[secId];
+    if(sec)return {dep:(depositos[depId]&&depositos[depId].nombre)||'',sector:String(sec.nombre).toUpperCase()};
+  }
+  return null;
 }
 function vmFilaHtml(f){
-  const it=f.it, fecha=new Date(f.t).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-  const dep=(depositos[f.depId]&&depositos[f.depId].nombre)||'Soler';
-  let titulo,detalle,aviso='';
-  if(f.sinSku){
-    titulo=it.titulo||'(publicación sin SKU)';
-    detalle=`Vendió ${it.qty||'?'} · sin SKU en MeLi: buscalo a mano`;
-  }else{
-    const key=it.key||it.sku;
-    const e=catalog[key]||catalog[it.sku];
-    titulo=e?e.name:(it.sku||key);
-    const talle=e&&e.talle?` · Talle ${_esc(e.talle)}`:'';
-    const secId=it.sector||((sectorMapDB[f.depId]||{})[key]||'');
-    const sec=secId&&(sectoresDB[f.depId]||{})[secId]?String(sectoresDB[f.depId][secId].nombre).toUpperCase():'';
-    if(it.estado==='sin_stock_en_app'){
-      detalle=`Vendió ${it.qty}${talle} · no había stock en ${_esc(dep)}: buscalo en otro depósito`;
-    }else{
-      const desc=(Number(it.antes)||0)-(Number(it.despues)||0);
-      const parcial=it.estado==='parcial'?` · había ${it.antes}, faltan ${it.qty-desc}`:'';
-      detalle=`Vendió ${it.qty}${talle} · ${_esc(dep)}${sec?' · Sector '+_esc(sec):''}${parcial}`;
-      if((Number(it.despues)||0)===0)aviso=' <b>· AGOTADO</b>';
-      else detalle+=` · quedan ${it.despues}`;
-    }
-  }
-  const btn=f.prep
-    ?`<span style="color:var(--muted);font-size:.7rem;">✔ preparado</span>`
-    :`<button class="btn btn-ghost btn-sm" onclick="vmMarcar('${f.vid}','${f.idx}')">✔ Preparado</button>`;
-  return `<div class="stbl-row" style="grid-template-columns:1fr auto;${f.prep?'opacity:.55;':''}">
+  const e=catalog[f.sku]||null;
+  const titulo=e?e.name:(f.titulo||f.sku||'(sin SKU)');
+  const talle=e&&e.talle?` · Talle ${_esc(e.talle)}`:'';
+  const ub=vmUbicacion(f);
+  const donde=ub?` · ${_esc(ub.dep)}${ub.dep?' · ':''}Sector ${_esc(ub.sector)}`:' · sin sector asignado';
+  const fecha=f.fecha?new Date(f.fecha).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+  const link=f.orderId?`<a href="https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(f.orderId)}/detalle" target="_blank" rel="noopener" style="color:var(--blue-text);text-decoration:none;">${_esc(f.orderId)}</a>`:'';
+  return `<div class="stbl-row" style="grid-template-columns:1fr;">
     <div><div class="rname">${_esc(titulo)}</div>
-    <div class="rsku" style="font-family:inherit;">${detalle}${aviso}</div>
-    <div class="rsku">${_esc(fecha)} · orden ${_esc(f.orderId||'')}</div></div>
-    <div>${btn}</div></div>`;
+    <div class="rsku" style="font-family:inherit;">Vendió ${f.qty}${talle}${vmModo==='despachadas'?'':donde}</div>
+    <div class="rsku">${_esc(fecha)}${fecha&&link?' · ':''}${link?'orden '+link:''}</div></div></div>`;
 }
 window.vmRender=function(){
   const box=document.getElementById('vmList');
   if(!box||document.getElementById('sub-ventas')?.style.display==='none')return;
-  const ver=!!document.getElementById('vmVerPrep')?.checked;
   const q=vmNorm(document.getElementById('vmBuscar')?.value||'');
-  // Con algo escrito en el buscador también se buscan los ya preparados
-  const filas=vmFilas().filter(f=>q?vmCoincide(f,q):(ver||!f.prep));
-  box.innerHTML=filas.length?filas.map(vmFilaHtml).join(''):(q?'<div class="empty"><div class="icon">🔍</div><p>Ninguna venta coincide con la búsqueda.</p></div>':'<div class="empty"><div class="icon">🛒</div><p>No hay ventas de MeLi para preparar.</p></div>');
+  const todas=vmFilas();
+  const filas=todas.filter(f=>!q||vmCoincide(f,q));
+  const vacio=vmModo==='despachadas'?'Todavía no hay ventas despachadas.':'No hay ventas listas para despachar.';
+  box.innerHTML=filas.length?filas.map(vmFilaHtml).join(''):(q?'<div class="empty"><div class="icon">🔍</div><p>Ninguna venta coincide con la búsqueda.</p></div>':`<div class="empty"><div class="icon">${vmModo==='despachadas'?'🚚':'🛒'}</div><p>${vacio}</p></div>`);
 };
-function vmNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();}
+function vmNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();}
 function vmCoincide(f,q){
-  const it=f.it||{}, key=it.key||it.sku||'', e=catalog[key]||catalog[it.sku]||null;
+  const key=f.sku||'', e=catalog[key]||null;
   const qc=String(document.getElementById('vmBuscar')?.value||'').trim();
   const ec=qc&&catalog[qc]; // si es un código de barras escaneado, se compara por producto exacto
-  if(ec&&!f.sinSku&&(ec.canonical===key||(ec.sku&&ec.sku===it.sku)))return true;
-  const secId=it.sector||((sectorMapDB[f.depId]||{})[key]||'');
-  const sec=secId&&(sectoresDB[f.depId]||{})[secId]?sectoresDB[f.depId][secId].nombre:'';
-  const texto=vmNorm([it.titulo,e&&e.name,e&&e.talle,e&&e.barcode,it.sku,key,sec,f.orderId].filter(Boolean).join(' '));
+  if(ec&&e&&(ec.canonical===e.canonical))return true;
+  const ub=vmUbicacion(f);
+  const texto=vmNorm([f.titulo,e&&e.name,e&&e.talle,e&&e.barcode,key,ub&&ub.sector,f.orderId].filter(Boolean).join(' '));
   return q.split(/\s+/).every(p=>texto.includes(p));
 }
 window.vmBuscarCodigo=function(code){const i=document.getElementById('vmBuscar');if(i){i.value=String(code||'').trim();vmRender();}};
-window.vmMarcar=async function(vid,idx){
-  const v=vmDB[vid];if(!v)return;
-  const marca={por:getDisplayName(),en:new Date().toISOString()};
-  v.preparados=Object.assign({},v.preparados,{[idx]:marca}); // optimista
-  vmActualizarBadge();vmRender();
-  try{
-    const{db,doc,setDoc}=fb();
-    await setDoc(doc(db,'ventasMeli',vid),{preparados:{[idx]:marca}},{merge:true});
-  }catch(e){
-    console.error(e);
-    if(v.preparados)delete v.preparados[idx];
-    vmActualizarBadge();vmRender();
-    showToast('No se pudo marcar como preparado','err');
-  }
-};
+window.vmActualizar=function(){if(window.Planilla)window.Planilla.refrescar(true);};
 
 function fbListenSolicitudes(){
   stopSolicitudes();

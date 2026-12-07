@@ -4,6 +4,8 @@
   'use strict';
   let D = null;
   let planillaData = [];
+  let despachadasData = []; // ventas que MeLi ya marcó en camino (la colecta las escaneó): no van en la Planilla
+  let ultimaAct = 0;
   let unsubPlanilla = null;
   let montado = false;
   let fDia = 'todos', fTipo = 'todos', diaElegido = false; // diaElegido: ya se aplicó el "Para hoy" inicial
@@ -19,7 +21,7 @@
   // Comparte la planilla entre todos los aparatos conectados (se sube desde la compu y se ve en el celu).
   API.guardar = async function () {
     if (!D.usuario()) return;
-    try { const { db, doc, setDoc } = D.fb(); await setDoc(doc(db, 'config', 'planilla'), { data: planillaData, upd: new Date().toISOString(), por: D.nombre() }); } catch (e) { console.error(e); }
+    try { const { db, doc, setDoc } = D.fb(); await setDoc(doc(db, 'config', 'planilla'), { data: planillaData, despachadas: despachadasData, upd: new Date().toISOString(), por: D.nombre() }); } catch (e) { console.error(e); }
   };
   function escuchar() {
     try {
@@ -28,6 +30,7 @@
       unsubPlanilla = onSnapshot(doc(db, 'config', 'planilla'), snap => {
         if (!snap.exists()) return;
         planillaData = snap.data().data || [];
+        despachadasData = snap.data().despachadas || [];
         API.render();
       });
     } catch (e) { console.error(e); }
@@ -119,27 +122,36 @@
   // Trae directo de la API de Mercado Libre los pedidos "listos para imprimir"
   // (vía el endpoint /ordenes/pendientes-imprimir del Worker meli-proxy), para
   // no depender de que alguien suba el Excel manual todos los días.
-  async function actualizarPendientesImprimir(){
+  async function actualizarPendientesImprimir(opts){
+    const auto=!!(opts&&opts.auto);
+    ultimaAct=Date.now();
     const st=document.getElementById('planillaStatus');
     st.style.display='block';st.className='ist';st.innerHTML='⏳ Consultando pedidos pendientes de imprimir en Mercado Libre...';
     try{
-      const res=await fetch(D.workerUrl+'/ordenes/pendientes-imprimir');
+      const res=await fetch(D.workerUrl+'/ordenes/pendientes-imprimir?despachadas=1');
       const data=await res.json();
       if(data.error){
         st.className='ist err';st.innerHTML=`❌ ${data.error}`;
         return;
       }
-      if(!data.pedidos||!data.pedidos.length){
-        st.className='ist err';st.innerHTML='❌ No hay pedidos pendientes de imprimir en este momento.';
+      const todos=data.pedidos||[];
+      const enCamino=todos.filter(p=>p.substatus==='shipped');
+      const pendientes=todos.filter(p=>p.substatus!=='shipped');
+      // Despachadas: solo se guardan los datos para mostrar (el sector se resuelve al dibujar)
+      despachadasData=enCamino.map(p=>({sku:String(p.sku||'').trim(),titulo:p.titulo||'',unidades:Number(p.cantidad)||1,ventaId:String(p.pack_id||p.order_id||''),shipmentId:p.shipment_id?String(p.shipment_id):null,fecha:p.fecha||''}));
+      if(!pendientes.length){
+        planillaData=[];
+        st.className='ist ok';st.innerHTML=`✅ No hay ventas pendientes en MeLi en este momento${enCamino.length?` · ${enCamino.length} despachadas`:''}`;
+        API.guardar();API.render();
         return;
       }
       const out=[];
       let pid=0;
-      data.pedidos.forEach(p=>{
+      pendientes.forEach(p=>{
         const sku=String(p.sku||'').trim();
         if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
         const ub=ubicarSku(sku);
-        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir'});
+        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
       });
       if(!out.length){
         st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
@@ -154,7 +166,7 @@
       let conservadas=0;
       out.forEach(r=>{
         const prev=(previas[clavePl(r)]||[]).shift();
-        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;r._conservada=true;idsUsados.add(r.id);conservadas++;}
+        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;r._conservada=true;idsUsados.add(r.id);conservadas++;}
       });
       let nid=0;
       out.forEach(r=>{
@@ -166,7 +178,7 @@
       st.className='ist ok';
       const porImp=out.filter(r=>r.etiqueta==='por_imprimir').length;
       st.innerHTML=`✅ <b>${out.length} ventas</b> en la lista (${porImp} por imprimir · ${out.length-porImp} listas para despachar) · ${out.length-conservadas} nuevas · ${conservadas} ya estaban`;
-      showToast(`${out.length-conservadas} ventas nuevas (${conservadas} ya estaban)`,'ok');
+      if(!auto)showToast(`${out.length-conservadas} ventas nuevas (${conservadas} ya estaban)`,'ok');
       API.guardar();
       const df=document.getElementById('planillaDepFilter');
       if(df)df.value='';
@@ -183,7 +195,7 @@
   async function planillaCargarDespachos(){
     const mi=++_planDespachoN;
     const st=document.getElementById('planillaStatus');
-    const ids=[...new Set(planillaData.map(r=>r.shipmentId).filter(Boolean))];
+    const ids=[...new Set(planillaData.filter(r=>!r.despacho).map(r=>r.shipmentId).filter(Boolean))]; // las que ya tienen fecha no se vuelven a pedir
     if(!ids.length)return;
     const tandas=[];for(let i=0;i<ids.length;i+=20)tandas.push(ids.slice(i,i+20));
     let hechas=0,cambios=false;
@@ -539,13 +551,17 @@
     window.planillaFiltroDia = k => { fDia = (fDia === k) ? 'todos' : k; renderPlanilla(); };
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
-    API.render = renderPlanilla;
+    API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
     API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar;
   }
 
   window.Planilla = {
     iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } },
     escuchar, render: () => API.render && API.render(),
-    _test: { guardarCon(f) { API.guardar = f; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    listas: () => planillaData.filter(r => r.etiqueta === 'impresa'),
+    despachadas: () => despachadasData,
+    // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
+    refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
+    _test: { guardarCon(f) { API.guardar = f; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();

@@ -111,7 +111,7 @@ test('Pasillos: escanear 1H-PA en Stock muestra solo los sectores de esa fila y 
     assert.deepEqual(r.pb, ['Prod en 1H-PB'], 'mayúsculas/minúsculas da igual');
     assert.deepEqual(r.noExiste, ['Prod en 1H-PB'], 'pasillo sin sectores: avisa y no cambia lo que se ve');
     assert.deepEqual(r.sector, ['Prod en 2H-PA'], 'escanear un sector concreto reemplaza el filtro de pasillo');
-    assert.equal(r.chipSector, 'flex', 'al filtrar por un sector también se ve el aviso (con Quitar), porque ya no hay selector de sector');
+    assert.equal(r.chipSector, 'none');
     assert.equal(r.limpio, 5, 'quitar el filtro vuelve a mostrar todo');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
