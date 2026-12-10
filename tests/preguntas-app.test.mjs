@@ -29,15 +29,19 @@ test('Ventas MeLi › Preguntas (para todos): se ven las sin responder con suger
       const visibles = { preg: getComputedStyle(document.getElementById('sub-preguntas')).display, ventas: getComputedStyle(document.getElementById('sub-ventas')).display };
       // se edita la respuesta de la 12 y se responde la 11
       const ta = document.querySelector('[data-preg="12"] textarea'); ta.value = 'Hola, sí tenemos en azul.'; ta.dispatchEvent(new Event('input'));
+      const sel = document.querySelector('[data-preg="12"] select'); sel.value = '2'; sel.dispatchEvent(new Event('change'));
+      const conPlantilla = document.querySelector('[data-preg="12"] textarea').value;
+      const ta2 = document.querySelector('[data-preg="12"] textarea'); ta2.value = 'Hola, sí tenemos en azul.'; ta2.dispatchEvent(new Event('input'));
       await pregResponder(11);
       const despues = tarjetas().map(t => t.dataset.preg);
       const borrador = document.querySelector('[data-preg="12"] textarea').value;
       const envio = llamadas.find(c => c[0].includes('/responder'));
       const rotulo2 = document.getElementById('stabPreg').textContent;
-      return { sinAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
+      return { conPlantilla, sinAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
     });
     assert.notEqual(r.sinAdmin, 'none', 'se ve sin ser administrador');
     assert.deepEqual(r.antes, [['11', 'Hola! Todos nuestros productos son 100% originales.', true, false], ['12', '', false, true]]);
+    assert.match(r.conPlantilla, /original/);
     assert.equal(r.rotulo, '❓ Preguntas (2)');
     assert.deepEqual(r.visibles, { preg: 'block', ventas: 'none' });
     assert.deepEqual(r.despues, ['12']);

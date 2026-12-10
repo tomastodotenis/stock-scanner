@@ -1597,7 +1597,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120189';
+const APP_BUILD = '2026120190';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7076,6 +7076,15 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // Acá se muestran esas ventas aunque el producto haya quedado en 0 (y por eso ya no figure en "Saldo actual").
 
 // ── PREGUNTAS DE LAS PUBLICACIONES: ver y responder desde la app ──
+const PREG_RESPUESTAS=[
+ ['Hay stock / compra','¡Hola! Sí, tenemos stock. Podés comprarlo directamente desde la publicación. ¡Saludos!'],
+ ['Talles disponibles','¡Hola! Los talles disponibles son los que figuran en la publicación. Si no ves el que buscás, ese talle no tenemos por el momento. ¡Saludos!'],
+ ['Es original / nuevo','¡Hola! Sí, es producto original, nuevo y en caja. ¡Saludos!'],
+ ['Envío / Flex','¡Hola! Hacemos envíos a todo el país. Si tu zona tiene Envío Flex, llega en el día o al siguiente según la hora de compra. ¡Saludos!'],
+ ['Factura','¡Hola! Sí, emitimos factura. ¡Saludos!'],
+ ['Local / retiro','¡Hola! Sí, podés retirar por nuestro local. Escribinos antes de venir así lo tenemos listo. ¡Saludos!'],
+ ['Gracias por consultar','¡Hola! Muchas gracias por tu consulta. Cualquier otra duda quedamos a disposición. ¡Saludos!']
+];
 let pregData=[], pregUlt=0, pregCargando=false, pregError='', pregBorrador={}, pregEnviando={};
 function pregHace(f){
   const m=Math.max(0,Math.round((Date.now()-new Date(f).getTime())/60000));
@@ -7083,7 +7092,7 @@ function pregHace(f){
 }
 window.pregCargar=async function(forzar){
   if(!currentUser||pregCargando)return;
-  if(!forzar&&Date.now()-pregUlt<60000&&!pregError){pregRender();return;}
+  if(!forzar&&Date.now()-pregUlt<15000&&!pregError){pregRender();return;}
   pregCargando=true;pregRender();
   try{
     const tok=await currentUser.getIdToken();
@@ -7116,10 +7125,16 @@ window.pregRender=function(){
       </div>
       <div style="font-size:.88rem;font-weight:600;line-height:1.35;">“${_esc(q.texto)}”</div>
       <textarea class="inp" rows="3" style="width:100%;resize:vertical;" placeholder="Escribí la respuesta…" oninput="pregBorrador[${q.id}]=this.value" ${env?'disabled':''}>${_esc(borr)}</textarea>
+      <select class="inp" style="width:100%;" onchange="pregUsarRespuesta(${q.id},this)" ${env?'disabled':''}><option value="">📋 Respuestas sugeridas…</option>${PREG_RESPUESTAS.map((r,i)=>`<option value="${i}">${_esc(r[0])}</option>`).join('')}</select>
       <div style="font-size:.68rem;">${nota}</div>
       <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button></div>
     </div>`;
   }).join('');
+};
+window.pregUsarRespuesta=function(id,sel){
+  const r=PREG_RESPUESTAS[+sel.value];sel.value='';if(!r)return;
+  const ta=document.querySelector(`[data-preg="${id}"] textarea`);
+  if(ta)ta.value=r[1];pregBorrador[id]=r[1];
 };
 window.pregResponder=async function(id){
   if(!currentUser)return;
