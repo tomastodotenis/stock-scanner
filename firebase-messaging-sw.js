@@ -17,12 +17,13 @@ firebase.initializeApp({
 self.addEventListener('notificationclick', event => {
   event.stopImmediatePropagation(); // se registra antes que el de Firebase para que no abra dos ventanas
   event.notification.close();
-  const destino = new URL('./#mensajes', self.registration.scope).href;
+  const esPreg = event.notification.tag === 'preguntas';
+  const destino = new URL(esPreg ? './#preguntas' : './#mensajes', self.registration.scope).href;
   event.waitUntil((async () => {
     const ventanas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of ventanas) {
       if (c.url.startsWith(self.registration.scope)) {
-        try { c.postMessage({ tipo: 'abrir-mensajes' }); } catch (e) {}
+        try { c.postMessage({ tipo: esPreg ? 'abrir-preguntas' : 'abrir-mensajes' }); } catch (e) {}
         return c.focus();
       }
     }
