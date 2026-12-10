@@ -9,6 +9,7 @@ test('Ventas MeLi › Preguntas (para todos): se ven las sin responder con suger
       const llamadas = [];
       window.fetch = async (u, opts) => {
         u = String(u); llamadas.push([u.replace(/^.*workers\.dev/, ''), opts && opts.method || 'GET', opts && opts.headers && opts.headers.authorization, opts && opts.body]);
+        if (u.includes('/preguntas/app/eliminar')) return { json: async () => ({ ok: true }) };
         if (u.includes('/preguntas/app/responder')) return { json: async () => ({ ok: true }) };
         if (u.includes('/preguntas/app')) return { ok: true, json: async () => ({ preguntas: [
           { id: 11, fecha: new Date(Date.now() - 5 * 60000).toISOString(), item_id: 'MLA1', titulo: 'Zapatilla Uno', sku: 'K1', foto: '', link: '', texto: 'Son originales?', sugerencia: 'Hola! Todos nuestros productos son 100% originales.', categoria: 'originalidad', motivo: '', tallesConStock: [40, 41] },
@@ -37,7 +38,11 @@ test('Ventas MeLi › Preguntas (para todos): se ven las sin responder con suger
       const borrador = document.querySelector('[data-preg="12"] textarea').value;
       const envio = llamadas.find(c => c[0].includes('/responder'));
       const rotulo2 = document.getElementById('stabPreg').textContent;
-      return { conPlantilla, sinAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
+      const antesElim = tarjetas().length;
+      await pregEliminar(12);
+      const trasElim = tarjetas().length;
+      const elimCall = llamadas.find(c => c[0].includes('/eliminar'));
+      return { antesElim, trasElim, elimCall, conPlantilla, sinAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
     });
     assert.notEqual(r.sinAdmin, 'none', 'se ve sin ser administrador');
     assert.deepEqual(r.antes, [['11', 'Hola! Todos nuestros productos son 100% originales.', true, false], ['12', '', false, true]]);
@@ -49,6 +54,9 @@ test('Ventas MeLi › Preguntas (para todos): se ven las sin responder con suger
     assert.equal(r.envio[1], 'POST');
     assert.equal(r.envio[2], 'Bearer TOKEN');
     assert.deepEqual(JSON.parse(r.envio[3]), { question_id: 11, text: 'Hola! Todos nuestros productos son 100% originales.' });
+    assert.equal(r.antesElim, 1);
+    assert.equal(r.trasElim, 0);
+    assert.deepEqual(JSON.parse(r.elimCall[3]), { question_id: 12 });
     assert.equal(r.rotulo2, '❓ Preguntas (1)');
     assert.equal(r.auth, 'Bearer TOKEN');
     assert.deepEqual(errores, []);

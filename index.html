@@ -1598,7 +1598,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120192';
+const APP_BUILD = '2026120194';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -5025,7 +5025,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}if(window.pregRender)pregRender();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5454,7 +5454,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';if(window.pregRender)pregRender();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -7130,7 +7130,7 @@ window.pregRender=function(){
       <textarea class="inp" rows="3" style="width:100%;resize:vertical;" placeholder="Escribí la respuesta…" oninput="pregBorrador[${q.id}]=this.value" ${env?'disabled':''}>${_esc(borr)}</textarea>
       <select class="inp" style="width:100%;" onchange="pregUsarRespuesta(${q.id},this)" ${env?'disabled':''}><option value="">📋 Respuestas sugeridas…</option>${PREG_RESPUESTAS.map((r,i)=>`<option value="${i}">${_esc(r[0])}</option>`).join('')}</select>
       <div style="font-size:.68rem;">${nota}</div>
-      <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button></div>
+      <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button><button class="btn btn-ghost btn-sm" onclick="pregEliminar(${q.id})" ${env?'disabled':''}>🗑 Eliminar</button></div>
     </div>`;
   }).join('');
 };
@@ -7165,6 +7165,21 @@ window.pregUsarRespuesta=function(id,sel){
   const r=PREG_RESPUESTAS[+sel.value];sel.value='';if(!r)return;
   const ta=document.querySelector(`[data-preg="${id}"] textarea`);
   if(ta)ta.value=r[1];pregBorrador[id]=r[1];
+};
+window.pregEliminar=async function(id){
+  if(!currentUser)return;
+  const q=pregData.find(x=>x.id===id);if(!q)return;
+  if(!confirm(`¿Eliminar esta pregunta sin responderla?\n\n“${q.texto}”\n\nSe borra también en Mercado Libre.`))return;
+  pregEnviando[id]=true;pregRender();
+  try{
+    const tok=await currentUser.getIdToken();
+    const res=await fetch(MELI_WORKER_URL+'/preguntas/app/eliminar',{method:'POST',headers:{authorization:'Bearer '+tok,'content-type':'application/json'},body:JSON.stringify({question_id:id})});
+    const d=await res.json();
+    if(!d.ok)throw new Error(d.error||('HTTP '+res.status));
+    pregData=pregData.filter(x=>x.id!==id);delete pregBorrador[id];
+    showToast('🗑 Pregunta eliminada','ok');
+  }catch(e){showToast('⚠️ No se pudo eliminar: '+(e.message||e),'err');}
+  delete pregEnviando[id];pregRender();
 };
 window.pregResponder=async function(id){
   if(!currentUser)return;
