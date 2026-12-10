@@ -1202,7 +1202,7 @@
         <div class="stab active" data-vsub="planilla" onclick="vmSub('planilla')">📄 Planilla</div>
         <div class="stab" data-vsub="ventas" id="stabVentas" onclick="vmSub('ventas')">🛒 Listas para despachar</div>
         <div class="stab" data-vsub="despachadas" id="stabDesp" onclick="vmSub('despachadas')">🚚 Despachadas</div>
-        <div class="stab" data-vsub="preguntas" id="stabPreg" style="display:none;" onclick="vmSub('preguntas')">❓ Preguntas</div>
+        <div class="stab" data-vsub="preguntas" id="stabPreg" onclick="vmSub('preguntas')">❓ Preguntas</div>
       </div>
       <div id="vmsub-planilla" style="display:flex;flex-direction:column;gap:11px;">
 
@@ -1597,7 +1597,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120188';
+const APP_BUILD = '2026120189';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -5024,7 +5024,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}pregTab();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5453,7 +5453,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';pregTab();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -7075,18 +7075,14 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // El Worker descuenta del depósito (Soler) cada venta de MeLi y la anota en ventasMeli/{orden}.
 // Acá se muestran esas ventas aunque el producto haya quedado en 0 (y por eso ya no figure en "Saldo actual").
 
-// ── PREGUNTAS DE LAS PUBLICACIONES (solo administrador): ver y responder desde la app ──
+// ── PREGUNTAS DE LAS PUBLICACIONES: ver y responder desde la app ──
 let pregData=[], pregUlt=0, pregCargando=false, pregError='', pregBorrador={}, pregEnviando={};
-window.pregTab=function(){
-  const t=document.getElementById('stabPreg');if(t)t.style.display=isAdmin?'':'none';
-  if(!isAdmin){const sp=document.getElementById('sub-preguntas');if(sp&&sp.style.display!=='none'){vmSub('planilla');}}
-};
 function pregHace(f){
   const m=Math.max(0,Math.round((Date.now()-new Date(f).getTime())/60000));
   return m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} d`;
 }
 window.pregCargar=async function(forzar){
-  if(!isAdmin||!currentUser||pregCargando)return;
+  if(!currentUser||pregCargando)return;
   if(!forzar&&Date.now()-pregUlt<60000&&!pregError){pregRender();return;}
   pregCargando=true;pregRender();
   try{
@@ -7126,7 +7122,7 @@ window.pregRender=function(){
   }).join('');
 };
 window.pregResponder=async function(id){
-  if(!isAdmin||!currentUser)return;
+  if(!currentUser)return;
   const q=pregData.find(x=>x.id===id);if(!q)return;
   const el=document.querySelector(`[data-preg="${id}"] textarea`);
   const texto=String((el?el.value:(pregBorrador[id]!==undefined?pregBorrador[id]:q.sugerencia))||'').trim();

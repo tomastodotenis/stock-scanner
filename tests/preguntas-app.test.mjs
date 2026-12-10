@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirApp } from './harness.mjs';
 
-test('Ventas MeLi › Preguntas (admin): se ven las sin responder con sugerencia y se responden desde la app', async () => {
+test('Ventas MeLi › Preguntas (para todos): se ven las sin responder con sugerencia y se responden desde la app', async () => {
   const { page, errores, cerrar } = await abrirApp();
   try {
     const r = await page.evaluate(async () => {
@@ -18,10 +18,8 @@ test('Ventas MeLi › Preguntas (admin): se ven las sin responder con sugerencia
       };
       currentUser = { getIdToken: async () => 'TOKEN' };
       window.confirm = () => true;
-      isAdmin = false; pregTab();
-      const sinAdmin = document.getElementById('stabPreg').style.display;
-      isAdmin = true; pregTab();
-      const conAdmin = document.getElementById('stabPreg').style.display;
+      isAdmin = false;
+      const sinAdmin = getComputedStyle(document.getElementById('stabPreg')).display;
       switchTab('planilla');
       vmSub('preguntas');
       await new Promise(r => setTimeout(r, 200));
@@ -36,10 +34,9 @@ test('Ventas MeLi › Preguntas (admin): se ven las sin responder con sugerencia
       const borrador = document.querySelector('[data-preg="12"] textarea').value;
       const envio = llamadas.find(c => c[0].includes('/responder'));
       const rotulo2 = document.getElementById('stabPreg').textContent;
-      return { sinAdmin, conAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
+      return { sinAdmin, antes, rotulo, visibles, despues, borrador, envio, rotulo2, auth: llamadas[0][2] };
     });
-    assert.equal(r.sinAdmin, 'none');
-    assert.equal(r.conAdmin, '');
+    assert.notEqual(r.sinAdmin, 'none', 'se ve sin ser administrador');
     assert.deepEqual(r.antes, [['11', 'Hola! Todos nuestros productos son 100% originales.', true, false], ['12', '', false, true]]);
     assert.equal(r.rotulo, '❓ Preguntas (2)');
     assert.deepEqual(r.visibles, { preg: 'block', ventas: 'none' });
