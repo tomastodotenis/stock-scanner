@@ -1202,6 +1202,7 @@
         <div class="stab active" data-vsub="planilla" onclick="vmSub('planilla')">📄 Planilla</div>
         <div class="stab" data-vsub="ventas" id="stabVentas" onclick="vmSub('ventas')">🛒 Listas para despachar</div>
         <div class="stab" data-vsub="despachadas" id="stabDesp" onclick="vmSub('despachadas')">🚚 Despachadas</div>
+        <div class="stab" data-vsub="preguntas" id="stabPreg" style="display:none;" onclick="vmSub('preguntas')">❓ Preguntas</div>
       </div>
       <div id="vmsub-planilla" style="display:flex;flex-direction:column;gap:11px;">
 
@@ -1277,6 +1278,13 @@
       <div class="stbl" id="planillaEmpty">
         <div class="empty"><div class="icon">📄</div><p>Subí un Excel de ventas de MeLi para empezar.</p></div>
       </div>
+      </div>
+      <div id="sub-preguntas" style="display:none;" class="stbl">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
+          <span>Preguntas sin responder de tus publicaciones. Editá la respuesta y tocá Responder.</span>
+          <button class="btn btn-ghost btn-sm" onclick="pregCargar(true)" title="Actualizar desde MeLi">🔄</button>
+        </div>
+        <div id="pregList"><div class="empty"><div class="icon">❓</div><p>Cargando preguntas…</p></div></div>
       </div>
       <div id="sub-ventas" style="display:none;" class="stbl">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
@@ -1589,7 +1597,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120186';
+const APP_BUILD = '2026120188';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2321,7 +2329,9 @@ function vmDiaDespacho(d){
 window.vmSub=function(name){
   document.querySelectorAll('.stab[data-vsub]').forEach(t=>t.classList.toggle('active',t.dataset.vsub===name));
   const pl=document.getElementById('vmsub-planilla');if(pl)pl.style.display=name==='planilla'?'flex':'none';
-  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=name==='planilla'?'none':'';
+  const sv=document.getElementById('sub-ventas');if(sv)sv.style.display=(name==='planilla'||name==='preguntas')?'none':'';
+  const sp=document.getElementById('sub-preguntas');if(sp)sp.style.display=name==='preguntas'?'':'none';
+  if(name==='preguntas'){pregCargar();return;}
   if(name!=='planilla'){
     vmModo=name;
     const ay=document.getElementById('vmAyuda');
@@ -5014,7 +5024,7 @@ window.pinPress = function(key){
         document.getElementById('tabDeposito').style.display='flex';
         const mbe=document.getElementById('mapaBtnEditar');
         if(mbe)mbe.style.display='flex';
-        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
+        const cpb=document.getElementById('catPropioBloque');if(cpb){cpb.style.display='block';catBkRender();}const vsb=document.getElementById('vsBloque');if(vsb){vsb.style.display='block';vsRender();}pregTab();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='block';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='block';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='block';
         renderSectores();
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
@@ -5443,7 +5453,7 @@ window.salirAdmin = function(){
   document.getElementById('adminBadge').style.display='none';
   const mbe=document.getElementById('mapaBtnEditar');
   if(mbe)mbe.style.display='none';
-  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
+  const cpb=document.getElementById('catPropioBloque');if(cpb)cpb.style.display='none';const vsb=document.getElementById('vsBloque');if(vsb)vsb.style.display='none';pregTab();const slb=document.getElementById('saludBloque');if(slb)slb.style.display='none';const cb=document.getElementById('cartelesBloque');if(cb)cb.style.display='none';const sbq=document.getElementById('serieBloque');if(sbq)sbq.style.display='none';
   renderSectores();
   if(mapaModo==='editar')setMapaModo('ver');
   // If currently on an admin-only tab, redirect to stock
@@ -7064,6 +7074,75 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // ── VENTAS MELI PARA PREPARAR ──
 // El Worker descuenta del depósito (Soler) cada venta de MeLi y la anota en ventasMeli/{orden}.
 // Acá se muestran esas ventas aunque el producto haya quedado en 0 (y por eso ya no figure en "Saldo actual").
+
+// ── PREGUNTAS DE LAS PUBLICACIONES (solo administrador): ver y responder desde la app ──
+let pregData=[], pregUlt=0, pregCargando=false, pregError='', pregBorrador={}, pregEnviando={};
+window.pregTab=function(){
+  const t=document.getElementById('stabPreg');if(t)t.style.display=isAdmin?'':'none';
+  if(!isAdmin){const sp=document.getElementById('sub-preguntas');if(sp&&sp.style.display!=='none'){vmSub('planilla');}}
+};
+function pregHace(f){
+  const m=Math.max(0,Math.round((Date.now()-new Date(f).getTime())/60000));
+  return m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} d`;
+}
+window.pregCargar=async function(forzar){
+  if(!isAdmin||!currentUser||pregCargando)return;
+  if(!forzar&&Date.now()-pregUlt<60000&&!pregError){pregRender();return;}
+  pregCargando=true;pregRender();
+  try{
+    const tok=await currentUser.getIdToken();
+    const res=await fetch(MELI_WORKER_URL+'/preguntas/app',{headers:{authorization:'Bearer '+tok}});
+    const d=await res.json();
+    if(!res.ok||d.error)throw new Error(d.error||('HTTP '+res.status));
+    pregData=d.preguntas||[];pregError='';pregUlt=Date.now();
+  }catch(e){pregError=String(e.message||e);}
+  pregCargando=false;pregRender();
+};
+window.pregRender=function(){
+  const box=document.getElementById('pregList');if(!box)return;
+  const t=document.getElementById('stabPreg');
+  if(t)t.textContent=pregData.length?`❓ Preguntas (${pregData.length})`:'❓ Preguntas';
+  if(pregCargando&&!pregData.length){box.innerHTML='<div class="empty"><div class="icon">⏳</div><p>Cargando preguntas…</p></div>';return;}
+  if(pregError){box.innerHTML=`<div class="empty"><div class="icon">⚠️</div><p>No se pudieron cargar las preguntas.<br><span style="font-size:.72rem;">${_esc(pregError)}</span></p></div>`;return;}
+  if(!pregData.length){box.innerHTML='<div class="empty"><div class="icon">✅</div><p>No hay preguntas sin responder.</p></div>';return;}
+  box.innerHTML=pregData.map(q=>{
+    const borr=pregBorrador[q.id]!==undefined?pregBorrador[q.id]:(q.sugerencia||'');
+    const env=!!pregEnviando[q.id];
+    const nota=q.sugerencia?'<span style="color:var(--blue-text);">✨ Respuesta sugerida automáticamente: revisala antes de enviar.</span>':`<span>Sin sugerencia automática${q.motivo?' ('+_esc(q.motivo)+')':''}.</span>`;
+    const talles=(q.tallesConStock||[]).length?`<div class="rsku">Talles con stock: ${q.tallesConStock.map(_esc).join(', ')}</div>`:'';
+    return `<div class="stbl-row" style="grid-template-columns:1fr;gap:6px;" data-preg="${q.id}">
+      <div style="display:flex;gap:9px;align-items:flex-start;">
+        ${q.foto?`<img src="${_esc(q.foto)}" alt="" style="width:46px;height:46px;border-radius:7px;object-fit:cover;flex:none;">`:''}
+        <div style="min-width:0;flex:1;">
+          <div class="rname">${q.link?`<a href="${_esc(q.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;">${_esc(q.titulo||q.item_id)}</a>`:_esc(q.titulo||q.item_id)}</div>
+          <div class="rsku">${_esc(q.sku||'')}${q.sku?' · ':''}${_esc(pregHace(q.fecha))}</div>${talles}
+        </div>
+      </div>
+      <div style="font-size:.88rem;font-weight:600;line-height:1.35;">“${_esc(q.texto)}”</div>
+      <textarea class="inp" rows="3" style="width:100%;resize:vertical;" placeholder="Escribí la respuesta…" oninput="pregBorrador[${q.id}]=this.value" ${env?'disabled':''}>${_esc(borr)}</textarea>
+      <div style="font-size:.68rem;">${nota}</div>
+      <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button></div>
+    </div>`;
+  }).join('');
+};
+window.pregResponder=async function(id){
+  if(!isAdmin||!currentUser)return;
+  const q=pregData.find(x=>x.id===id);if(!q)return;
+  const el=document.querySelector(`[data-preg="${id}"] textarea`);
+  const texto=String((el?el.value:(pregBorrador[id]!==undefined?pregBorrador[id]:q.sugerencia))||'').trim();
+  if(!texto){showToast('Escribí la respuesta','err');return;}
+  if(!confirm(`¿Enviar esta respuesta al comprador?\n\n“${texto}”`))return;
+  pregEnviando[id]=true;pregRender();
+  try{
+    const tok=await currentUser.getIdToken();
+    const res=await fetch(MELI_WORKER_URL+'/preguntas/app/responder',{method:'POST',headers:{authorization:'Bearer '+tok,'content-type':'application/json'},body:JSON.stringify({question_id:id,text:texto})});
+    const d=await res.json();
+    if(!d.ok)throw new Error(d.error||('HTTP '+res.status));
+    pregData=pregData.filter(x=>x.id!==id);delete pregBorrador[id];
+    showToast('✅ Respuesta enviada','ok');
+  }catch(e){showToast('⚠️ No se pudo responder: '+(e.message||e),'err');}
+  delete pregEnviando[id];pregRender();
+};
 // Ya no se lee ventasMeli de Firestore: las listas salen de lo que MeLi informa (Planilla.listas / Planilla.despachadas).
 function fbListenVentasMeli(){}
 function stopVentasMeli(){vmActualizarBadge();}
