@@ -1282,8 +1282,9 @@
       <div id="sub-preguntas" style="display:none;" class="stbl">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:.74rem;color:var(--muted);border-bottom:1px solid var(--border);">
           <span>Preguntas sin responder de tus publicaciones. Editá la respuesta y tocá Responder.</span>
-          <button class="btn btn-ghost btn-sm" onclick="pregCargar(true)" title="Actualizar desde MeLi">🔄</button>
+          <span style="display:flex;gap:4px;"><button class="btn btn-ghost btn-sm" id="pregEditBtn" style="display:none;" onclick="pregEditAbrir()">✏️ Respuestas</button><button class="btn btn-ghost btn-sm" onclick="pregCargar(true)" title="Actualizar desde MeLi">🔄</button></span>
         </div>
+        <div id="pregEdit" style="display:none;padding:10px 12px;border-bottom:1px solid var(--border);"></div>
         <div id="pregList"><div class="empty"><div class="icon">❓</div><p>Cargando preguntas…</p></div></div>
       </div>
       <div id="sub-ventas" style="display:none;" class="stbl">
@@ -1597,7 +1598,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120190';
+const APP_BUILD = '2026120192';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7076,7 +7077,7 @@ function solRecibidasPendientes(){return Object.values(solDB).filter(x=>x.depPro
 // Acá se muestran esas ventas aunque el producto haya quedado en 0 (y por eso ya no figure en "Saldo actual").
 
 // ── PREGUNTAS DE LAS PUBLICACIONES: ver y responder desde la app ──
-const PREG_RESPUESTAS=[
+let PREG_RESPUESTAS=[
  ['Hay stock / compra','¡Hola! Sí, tenemos stock. Podés comprarlo directamente desde la publicación. ¡Saludos!'],
  ['Talles disponibles','¡Hola! Los talles disponibles son los que figuran en la publicación. Si no ves el que buscás, ese talle no tenemos por el momento. ¡Saludos!'],
  ['Es original / nuevo','¡Hola! Sí, es producto original, nuevo y en caja. ¡Saludos!'],
@@ -7094,6 +7095,7 @@ window.pregCargar=async function(forzar){
   if(!currentUser||pregCargando)return;
   if(!forzar&&Date.now()-pregUlt<15000&&!pregError){pregRender();return;}
   pregCargando=true;pregRender();
+  pregRespCargar();
   try{
     const tok=await currentUser.getIdToken();
     const res=await fetch(MELI_WORKER_URL+'/preguntas/app',{headers:{authorization:'Bearer '+tok}});
@@ -7105,6 +7107,7 @@ window.pregCargar=async function(forzar){
 };
 window.pregRender=function(){
   const box=document.getElementById('pregList');if(!box)return;
+  const eb=document.getElementById('pregEditBtn');if(eb)eb.style.display=isAdmin?'':'none';
   const t=document.getElementById('stabPreg');
   if(t)t.textContent=pregData.length?`❓ Preguntas (${pregData.length})`:'❓ Preguntas';
   if(pregCargando&&!pregData.length){box.innerHTML='<div class="empty"><div class="icon">⏳</div><p>Cargando preguntas…</p></div>';return;}
@@ -7117,10 +7120,10 @@ window.pregRender=function(){
     const talles=(q.tallesConStock||[]).length?`<div class="rsku">Talles con stock: ${q.tallesConStock.map(_esc).join(', ')}</div>`:'';
     return `<div class="stbl-row" style="grid-template-columns:1fr;gap:6px;" data-preg="${q.id}">
       <div style="display:flex;gap:9px;align-items:flex-start;">
-        ${q.foto?`<img src="${_esc(q.foto)}" alt="" style="width:46px;height:46px;border-radius:7px;object-fit:cover;flex:none;">`:''}
+        <div style="width:76px;height:76px;border-radius:8px;border:1px solid var(--border);background:#fff;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;">${q.foto?`<img src="${_esc(String(q.foto).replace(/^http:/,'https:'))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:contain;">`:'<span style="font-size:1.6rem;">🖼️</span>'}</div>
         <div style="min-width:0;flex:1;">
-          <div class="rname">${q.link?`<a href="${_esc(q.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;">${_esc(q.titulo||q.item_id)}</a>`:_esc(q.titulo||q.item_id)}</div>
-          <div class="rsku">${_esc(q.sku||'')}${q.sku?' · ':''}${_esc(pregHace(q.fecha))}</div>${talles}
+          <div class="rname" style="font-size:.95rem;white-space:normal;line-height:1.25;">${q.link?`<a href="${_esc(q.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;">${_esc(q.titulo||q.item_id)}</a>`:_esc(q.titulo||q.item_id)}</div>${q.precio?`<div style="font-size:1rem;font-weight:700;margin-top:2px;">$ ${Number(q.precio).toLocaleString('es-AR')}</div>`:''}
+          <div class="rsku">${_esc(q.sku||'')}${q.sku?' · ':''}${_esc(pregHace(q.fecha))} · ${_esc(new Date(q.fecha).toLocaleDateString('es-AR'))}${q.estado_publicacion&&q.estado_publicacion!=='active'?` · <b style="color:var(--red-text,#c0392b);">publicación ${_esc(q.estado_publicacion)}</b>`:''}</div>${talles}
         </div>
       </div>
       <div style="font-size:.88rem;font-weight:600;line-height:1.35;">“${_esc(q.texto)}”</div>
@@ -7130,6 +7133,33 @@ window.pregRender=function(){
       <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button></div>
     </div>`;
   }).join('');
+};
+window.pregRespCargar=async function(){
+  try{const{db,doc,getDoc}=fb();const sn=await getDoc(doc(db,'config','respuestas_preguntas'));
+    if(sn.exists()&&Array.isArray(sn.data().lista)&&sn.data().lista.length){PREG_RESPUESTAS=sn.data().lista.map(x=>[String(x[0]||x.t||''),String(x[1]||x.x||'')]);}}catch(e){console.error(e);}
+};
+let pregEditLista=null;
+window.pregEditAbrir=function(){
+  const box=document.getElementById('pregEdit');if(!box||!isAdmin)return;
+  if(box.style.display!=='none'){box.style.display='none';return;}
+  pregEditLista=PREG_RESPUESTAS.map(r=>[r[0],r[1]]);pregEditRender();box.style.display='block';
+};
+window.pregEditRender=function(){
+  const box=document.getElementById('pregEdit');if(!box||!pregEditLista)return;
+  box.innerHTML=`<div style="font-size:.74rem;font-weight:700;margin-bottom:6px;">Respuestas sugeridas (solo administrador)</div>`+
+    pregEditLista.map((r,i)=>`<div style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;">
+      <div style="display:flex;gap:6px;"><input class="inp" style="flex:1;" placeholder="Título" value="${_esc(r[0])}" oninput="pregEditLista[${i}][0]=this.value"><button class="btn btn-ghost btn-sm" onclick="pregEditQuitar(${i})" title="Quitar">🗑</button></div>
+      <textarea class="inp" rows="2" style="width:100%;resize:vertical;" placeholder="Texto de la respuesta" oninput="pregEditLista[${i}][1]=this.value">${_esc(r[1])}</textarea></div>`).join('')+
+    `<div style="display:flex;gap:7px;"><button class="btn btn-ghost btn-sm" onclick="pregEditAgregar()">➕ Agregar</button><button class="btn btn-primary btn-sm" onclick="pregEditGuardar()">💾 Guardar</button><button class="btn btn-ghost btn-sm" onclick="pregEditAbrir()">Cerrar</button></div>`;
+};
+window.pregEditAgregar=function(){pregEditLista.push(['','']);pregEditRender();};
+window.pregEditQuitar=function(i){pregEditLista.splice(i,1);pregEditRender();};
+window.pregEditGuardar=async function(){
+  if(!isAdmin)return;
+  const lista=pregEditLista.map(r=>[String(r[0]).trim(),String(r[1]).trim()]).filter(r=>r[0]&&r[1]);
+  try{const{db,doc,setDoc}=fb();await setDoc(doc(db,'config','respuestas_preguntas'),{lista:lista.map(r=>({t:r[0],x:r[1]})),upd:new Date().toISOString(),por:getDisplayName()});
+    PREG_RESPUESTAS=lista;document.getElementById('pregEdit').style.display='none';pregRender();showToast('💾 Respuestas guardadas','ok');
+  }catch(e){showToast('⚠️ No se pudo guardar: '+(e.code||e.message||e),'err');}
 };
 window.pregUsarRespuesta=function(id,sel){
   const r=PREG_RESPUESTAS[+sel.value];sel.value='';if(!r)return;
