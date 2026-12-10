@@ -1598,7 +1598,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026120194';
+const APP_BUILD = '2026120196';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7086,6 +7086,7 @@ let PREG_RESPUESTAS=[
  ['Local / retiro','¡Hola! Sí, podés retirar por nuestro local. Escribinos antes de venir así lo tenemos listo. ¡Saludos!'],
  ['Gracias por consultar','¡Hola! Muchas gracias por tu consulta. Cualquier otra duda quedamos a disposición. ¡Saludos!']
 ];
+let pregAnt={}; // preguntas anteriores del mismo comprador, por id de pregunta
 let pregData=[], pregUlt=0, pregCargando=false, pregError='', pregBorrador={}, pregEnviando={};
 function pregHace(f){
   const m=Math.max(0,Math.round((Date.now()-new Date(f).getTime())/60000));
@@ -7130,6 +7131,7 @@ window.pregRender=function(){
       <textarea class="inp" rows="3" style="width:100%;resize:vertical;" placeholder="Escribí la respuesta…" oninput="pregBorrador[${q.id}]=this.value" ${env?'disabled':''}>${_esc(borr)}</textarea>
       <select class="inp" style="width:100%;" onchange="pregUsarRespuesta(${q.id},this)" ${env?'disabled':''}><option value="">📋 Respuestas sugeridas…</option>${PREG_RESPUESTAS.map((r,i)=>`<option value="${i}">${_esc(r[0])}</option>`).join('')}</select>
       <div style="font-size:.68rem;">${nota}</div>
+      ${pregAntHtml(q)}
       <div style="display:flex;gap:7px;"><button class="btn btn-primary btn-sm" onclick="pregResponder(${q.id})" ${env?'disabled':''}>${env?'Enviando…':'💬 Responder'}</button><button class="btn btn-ghost btn-sm" onclick="pregEliminar(${q.id})" ${env?'disabled':''}>🗑 Eliminar</button></div>
     </div>`;
   }).join('');
@@ -7165,6 +7167,32 @@ window.pregUsarRespuesta=function(id,sel){
   const r=PREG_RESPUESTAS[+sel.value];sel.value='';if(!r)return;
   const ta=document.querySelector(`[data-preg="${id}"] textarea`);
   if(ta)ta.value=r[1];pregBorrador[id]=r[1];
+};
+function pregAntHtml(q){
+  const a=pregAnt[q.id];
+  if(!q.from_id)return '';
+  if(a===undefined)return `<div><button class="btn btn-ghost btn-sm" onclick="pregVerAnteriores(${q.id})">🕘 Preguntas anteriores de este comprador</button></div>`;
+  if(a==='cargando')return '<div style="font-size:.74rem;color:var(--muted);">Buscando preguntas anteriores…</div>';
+  if(a&&a.error)return `<div style="font-size:.74rem;">⚠️ ${_esc(a.error)} <button class="btn btn-ghost btn-sm" onclick="pregVerAnteriores(${q.id})">Reintentar</button></div>`;
+  if(!a.length)return '<div style="font-size:.74rem;color:var(--muted);">🕘 Primera vez que este comprador te pregunta.</div>';
+  return `<div style="border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:.76rem;display:flex;flex-direction:column;gap:7px;">
+    <div style="font-weight:700;">🕘 Preguntas anteriores de este comprador (${a.length})</div>`+
+    a.map(x=>`<div><div style="color:var(--muted);font-size:.68rem;">${_esc(new Date(x.fecha).toLocaleDateString('es-AR'))} · ${_esc(x.titulo||x.item_id)}</div>
+      <div>“${_esc(x.texto)}”</div>${x.respuesta?`<div style="color:var(--blue-text);">↳ ${_esc(x.respuesta)}</div>`:'<div style="color:var(--muted);">↳ sin responder</div>'}</div>`).join('')+
+    `<div><button class="btn btn-ghost btn-sm" onclick="pregAnt[${q.id}]=undefined;pregRender()">Ocultar</button></div></div>`;
+}
+window.pregVerAnteriores=async function(id){
+  if(!currentUser)return;
+  const q=pregData.find(x=>x.id===id);if(!q||!q.from_id)return;
+  pregAnt[id]='cargando';pregRender();
+  try{
+    const tok=await currentUser.getIdToken();
+    const res=await fetch(MELI_WORKER_URL+`/preguntas/app/anteriores?from=${q.from_id}&excluir=${id}`,{headers:{authorization:'Bearer '+tok}});
+    const d=await res.json();
+    if(!d.ok)throw new Error(d.error||('HTTP '+res.status));
+    pregAnt[id]=d.anteriores||[];
+  }catch(e){pregAnt[id]={error:String(e.message||e)};}
+  pregRender();
 };
 window.pregEliminar=async function(id){
   if(!currentUser)return;
@@ -7642,6 +7670,7 @@ function startMensajeria(){
   iniciarMenu();
   msgRegistrarPush();
   msgIniciarLlamadas();
+  if(location.hash==='#preguntas'){switchTab('planilla');vmSub('preguntas');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 }
 function iniciarMensajes(){
@@ -8015,7 +8044,7 @@ window.vlProbarSheet=async function(){
 document.getElementById('vlScanInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();vlManScan();}});
 document.getElementById('vlPinInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();vlPinOk();}else if(e.key==='Escape')vlPinCerrar();});
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.tipo==='abrir-mensajes'&&currentUser)switchTab('mensajes');});
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.tipo==='abrir-mensajes'&&currentUser)switchTab('mensajes');if(e.data&&e.data.tipo==='abrir-preguntas'&&currentUser){switchTab('planilla');vmSub('preguntas');}});
 }
 </script>
 </body>
