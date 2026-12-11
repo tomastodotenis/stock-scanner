@@ -199,17 +199,21 @@
   async function planillaCargarDespachos(){
     const mi=++_planDespachoN;
     const st=document.getElementById('planillaStatus');
-    const ids=[...new Set(planillaData.concat(listasData).filter(r=>!r.despacho).map(r=>r.shipmentId).filter(Boolean))]; // las que ya tienen fecha no se vuelven a pedir
+    // Las que ya tienen fecha no se vuelven a pedir, salvo los Flex que todavía no tienen la dirección de entrega
+    const falta=r=>!r.despacho||(r.despacho.logistic_type==='self_service'&&!('destino' in r.despacho));
+    const ids=[...new Set(planillaData.concat(listasData).filter(falta).map(r=>r.shipmentId).filter(Boolean))];
     if(!ids.length)return;
     const tandas=[];for(let i=0;i<ids.length;i+=20)tandas.push(ids.slice(i,i+20));
     let hechas=0,cambios=false;
+    // La dirección de los Flex solo la entrega el Worker a alguien con sesión iniciada en la app
+    let auth={};try{const u=D.usuario();if(u&&u.getIdToken)auth={authorization:'Bearer '+await u.getIdToken()};}catch(e){}
     const nota=()=>{if(_planDespachoN===mi&&st)st.innerHTML=`✅ Lista lista · ⏳ trayendo fechas de despacho ${Math.min(hechas*20,ids.length)} de ${ids.length}`;};
     nota();
     const worker=async()=>{
       while(tandas.length&&_planDespachoN===mi){
         const t=tandas.shift();
         try{
-          const rr=await fetch(`${D.workerUrl}/envios/despacho?ids=${t.join(',')}`);
+          const rr=await fetch(`${D.workerUrl}/envios/despacho?ids=${t.join(',')}`,{headers:auth});
           const dd=await rr.json();
           const info=dd.envios||{};
           planillaData.concat(listasData).forEach(r=>{if(r.shipmentId&&info[r.shipmentId]){r.despacho=info[r.shipmentId];cambios=true;}});
@@ -272,7 +276,8 @@
   function planillaEstiloFotos(){
     if(document.getElementById('plFotoEstilo'))return;
     const st=document.createElement('style');st.id='plFotoEstilo';
-    st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}';
+    st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}'
+      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}';
     document.head.appendChild(st);
   }
 
@@ -375,7 +380,19 @@
       const col=vencido?'var(--danger)':'var(--muted)';
       linea=`<div style="font-size:.7rem;color:${col};${vencido?'font-weight:700;':''}">${vencido?'⚠️ Demorado · ':''}${tipo}: ${cuando} ${hora} hs</div>`;
     }
-    return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}</div>${linea}`;
+    return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}</div>${linea}${planillaDestinoHTML(r)}`;
+  }
+  // Dirección de entrega (solo Flex), como en "Datos del envío" del detalle de la venta. Tocándola abre el mapa.
+  const escP=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function planillaDestinoHTML(r){
+    const d=r.despacho,a=d&&d.logistic_type==='self_service'&&d.destino;
+    if(!a)return '';
+    const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
+    const q=a.lat!=null&&a.lon!=null?`${a.lat},${a.lon}`:[a.calle,a.ciudad,a.provincia,'Argentina'].filter(Boolean).join(', ');
+    const mapa=`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+    return `<div class="pl-destino"><a href="${mapa}" target="_blank" rel="noopener" title="Ver en el mapa">📍 <b>${escP(a.calle||'Sin calle')}</b>${zona?' · '+escP(zona):''}</a>`
+      +(a.referencia?`<div>📝 ${escP(a.referencia)}</div>`:'')
+      +(a.recibe?`<div>👤 Recibe: ${escP(a.recibe)}</div>`:'')+'</div>';
   }
   
   function renderPlanilla(){
@@ -615,7 +632,7 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos;
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos;
   }
 
   window.Planilla = {
@@ -625,6 +642,6 @@
     despachadas: () => despachadasData,
     // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
     refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
-    _test: { cargarFotos: () => API.cargarFotos(), guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    _test: { cargarFotos: () => API.cargarFotos(), cargarDespachos: () => API.cargarDespachos(), guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();

@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolve, dirname } from 'node:path';
+import { abrirApp } from './harness.mjs';
+
+const raiz = resolve(dirname(new URL(import.meta.url).pathname), '..');
+
+test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedida con la sesión de la app)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
+    await page.evaluate(() => iniciarPlanilla());
+    const r = await page.evaluate(async () => {
+      currentUser = { getIdToken: async () => 'TOKEN' };
+      const pedidos = [];
+      window.fetch = async (u, o) => {
+        pedidos.push({ u: String(u), auth: o && o.headers && o.headers.authorization });
+        return new Response(JSON.stringify({ envios: {
+          S1: { logistic_type: 'self_service', expected_date: null, destino: { calle: 'Av. Rivadavia 1234 <b>', barrio: 'Flores', ciudad: 'Capital Federal', provincia: 'Capital Federal', cp: '1406', referencia: 'Timbre 3B', recibe: 'Juan P', lat: -34.6, lon: -58.4 } },
+          S2: { logistic_type: 'cross_docking', expected_date: null },
+        } }));
+      };
+      Planilla._test.guardarCon(async () => {});
+      const base = { unidades: 1, deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['d'], checked: false, ventaId: '200' };
+      Planilla._test.data = [
+        { ...base, id: 'a', sku: 'A', titulo: 'Flex sin dirección todavía', shipmentId: 'S1', despacho: { logistic_type: 'self_service', expected_date: null } },
+        { ...base, id: 'b', sku: 'B', titulo: 'Colecta', shipmentId: 'S2', despacho: { logistic_type: 'cross_docking', expected_date: null } },
+      ];
+      await Planilla._test.cargarDespachos();
+      renderPlanilla();
+      const bloques = [...document.querySelectorAll('#planillaList .pl-destino')];
+      const segunda = pedidos.length; await Planilla._test.cargarDespachos();
+      return { pedidos, repite: pedidos.length - segunda, n: bloques.length, html: bloques[0] && bloques[0].innerHTML, texto: bloques[0] && bloques[0].textContent, link: bloques[0] && bloques[0].querySelector('a').href };
+    });
+    assert.equal(r.pedidos.length, 1);
+    assert.match(r.pedidos[0].u, /\/envios\/despacho\?ids=S1$/, 'pide de nuevo solo el Flex que no tenía dirección');
+    assert.equal(r.pedidos[0].auth, 'Bearer TOKEN', 'manda la sesión para que el Worker entregue la dirección');
+    assert.equal(r.repite, 0, 'con la dirección ya guardada no la vuelve a pedir');
+    assert.equal(r.n, 1, 'solo el Flex muestra dirección');
+    assert.match(r.texto, /Av\. Rivadavia 1234 <b> · Flores, Capital Federal, CP 1406/);
+    assert.match(r.texto, /Timbre 3B/); assert.match(r.texto, /Recibe: Juan P/);
+    assert.match(r.html, /1234 &lt;b&gt;/, 'escapa lo que escribe el comprador');
+    assert.equal(r.link, 'https://www.google.com/maps/search/?api=1&query=-34.6%2C-58.4');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
