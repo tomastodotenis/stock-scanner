@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const GRUPOS = [
-    { id: 'deposito', nom: '📦 Depósito', tabs: ['scanner', 'stock', 'mapa', 'traslados', 'sectores', 'deposito'] },
+    { id: 'deposito', nom: '📦 Depósito', tabs: ['scanner', 'stock', 'mapa', 'traslados', 'sectores', 'ingresos', 'deposito'] },
     { id: 'ventas', nom: '🛒 Ventas', tabs: ['ventas', 'planilla', 'stock'] }, // Stock también acá: los que venden lo consultan
     { id: 'comunicacion', nom: '💬 Comunicación', tabs: ['mensajes', 'solicitudes'] },
     { id: 'analisis', nom: '📊 Análisis', tabs: ['ranking', 'promos', 'import'] },

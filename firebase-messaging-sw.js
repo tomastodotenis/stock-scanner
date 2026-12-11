@@ -18,12 +18,14 @@ self.addEventListener('notificationclick', event => {
   event.stopImmediatePropagation(); // se registra antes que el de Firebase para que no abra dos ventanas
   event.notification.close();
   const esPreg = event.notification.tag === 'preguntas';
-  const destino = new URL(esPreg ? './#preguntas' : './#mensajes', self.registration.scope).href;
+  const esIng = event.notification.tag === 'ingresos';
+  const ingId = esIng && event.notification.data && event.notification.data.FCM_MSG && event.notification.data.FCM_MSG.data ? event.notification.data.FCM_MSG.data.id || '' : '';
+  const destino = new URL(esIng ? './#ingresos=' + ingId : esPreg ? './#preguntas' : './#mensajes', self.registration.scope).href;
   event.waitUntil((async () => {
     const ventanas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of ventanas) {
       if (c.url.startsWith(self.registration.scope)) {
-        try { c.postMessage({ tipo: esPreg ? 'abrir-preguntas' : 'abrir-mensajes' }); } catch (e) {}
+        try { c.postMessage(esIng ? { tipo: 'abrir-ingresos', id: ingId } : { tipo: esPreg ? 'abrir-preguntas' : 'abrir-mensajes' }); } catch (e) {}
         return c.focus();
       }
     }

@@ -29,8 +29,13 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
       await Planilla._test.cargarDespachos();
       renderPlanilla();
       const bloques = [...document.querySelectorAll('#planillaList .pl-destino')];
+      let copiado = null;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copiado = t; } } });
+      const btn = document.querySelector('#planillaList .pl-copiar');
+      await planillaCopiarCalle('a', btn);
+      const btnTxt = btn.textContent;
       const segunda = pedidos.length; await Planilla._test.cargarDespachos();
-      return { pedidos, repite: pedidos.length - segunda, n: bloques.length, html: bloques[0] && bloques[0].innerHTML, texto: bloques[0] && bloques[0].textContent, link: bloques[0] && bloques[0].querySelector('a').href };
+      return { copiado, btnTxt, pedidos, repite: pedidos.length - segunda, n: bloques.length, html: bloques[0] && bloques[0].innerHTML, texto: bloques[0] && bloques[0].textContent, link: bloques[0] && bloques[0].querySelector('a').href };
     });
     assert.equal(r.pedidos.length, 1);
     assert.match(r.pedidos[0].u, /\/envios\/despacho\?ids=S1$/, 'pide de nuevo solo el Flex que no tenía dirección');
@@ -41,6 +46,8 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
     assert.match(r.texto, /Timbre 3B/); assert.match(r.texto, /Recibe: Juan P/);
     assert.match(r.html, /1234 &lt;b&gt;/, 'escapa lo que escribe el comprador');
     assert.equal(r.link, 'https://www.google.com/maps/search/?api=1&query=-34.6%2C-58.4');
+    assert.equal(r.copiado, 'Av. Rivadavia 1234 <b>', 'copia solo calle y número');
+    assert.equal(r.btnTxt, '✓ Copiado');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });

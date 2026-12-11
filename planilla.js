@@ -277,7 +277,7 @@
     if(document.getElementById('plFotoEstilo'))return;
     const st=document.createElement('style');st.id='plFotoEstilo';
     st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}'
-      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}';
+      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}.pl-copiar{flex:none;border:1px solid var(--border);background:var(--surface,#fff);color:inherit;border-radius:6px;font-size:.68rem;padding:3px 7px;cursor:pointer;white-space:nowrap}';
     document.head.appendChild(st);
   }
 
@@ -384,15 +384,28 @@
   }
   // Dirección de entrega (solo Flex), como en "Datos del envío" del detalle de la venta. Tocándola abre el mapa.
   const escP=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // Copia solo calle y número (para pegarlo en la app del cadete, el mapa, un mensaje...)
+  window.planillaCopiarCalle=async function(id,btn){
+    const r=planillaData.concat(listasData).find(x=>x.id===id);
+    const txt=r&&r.despacho&&r.despacho.destino&&r.despacho.destino.calle;
+    if(!txt)return;
+    let ok=false;
+    try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){
+      try{const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0;';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);ok=document.execCommand('copy');ta.remove();}catch(e2){ok=false;}
+    }
+    if(ok){showToast('📋 Copiado: '+txt,'ok');if(btn){const t=btn.textContent;btn.textContent='✓ Copiado';setTimeout(()=>{btn.textContent=t;},1500);}}
+    else showToast('No se pudo copiar','err');
+  };
   function planillaDestinoHTML(r){
     const d=r.despacho,a=d&&d.logistic_type==='self_service'&&d.destino;
     if(!a)return '';
     const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
     const q=a.lat!=null&&a.lon!=null?`${a.lat},${a.lon}`:[a.calle,a.ciudad,a.provincia,'Argentina'].filter(Boolean).join(', ');
     const mapa=`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+    const copiar=a.calle?`<button type="button" class="pl-copiar" onclick="planillaCopiarCalle('${r.id}',this)" title="Copiar calle y número">📋 Copiar</button>`:'';
     return `<div class="pl-destino"><a href="${mapa}" target="_blank" rel="noopener" title="Ver en el mapa">📍 <b>${escP(a.calle||'Sin calle')}</b>${zona?' · '+escP(zona):''}</a>`
       +(a.referencia?`<div>📝 ${escP(a.referencia)}</div>`:'')
-      +(a.recibe?`<div>👤 Recibe: ${escP(a.recibe)}</div>`:'')+'</div>';
+      +(a.recibe?`<div>👤 Recibe: ${escP(a.recibe)}</div>`:'')+(copiar?`<div style="margin-top:4px;">${copiar}</div>`:'')+'</div>';
   }
   
   function renderPlanilla(){

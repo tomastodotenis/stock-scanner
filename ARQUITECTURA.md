@@ -6,11 +6,14 @@ App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore
 - `index.html`: la app principal (pantallas, lógica y estilos). Es lo que se está sacando de a partes.
 - **Módulos aislados** (cada uno en su archivo, sin variables globales de la app; reciben lo que necesitan desde `index.html`):
   - `deposito-drive.js`: fotos de publicaciones desde Google Drive.
+  - `mensajes.js`: chat interno (chats 1 a 1 y canal "Todos"): lista, conversación, envío, no leídos y avisos de mensaje nuevo. La pantalla (HTML y estilos) sigue en `index.html`. En pruebas: `Mensajes._test`.
   - `llamadas.js`: llamadas de voz uno a uno (WebRTC; la señal viaja por Firestore, colección `llamadas`).
   - `avisos.js`: sonido de mensajes, permiso y registro de avisos (push), globito con número y "Revisar avisos".
   - `planilla.js`: Planilla de búsqueda (importar ventas de MeLi, orden, impresión, juntado y descuento de stock). Prueba con `Planilla._test`.
+  - `ingresos.js`: Ingresos de mercadería (grupo Depósito, pestaña 📥 Ingresos). Compras carga factura, proveedor, transporte y productos (reposición o ingreso nuevo) con cantidades por talle y el reparto entre depósitos viendo el stock actual; Depósito controla lo que llegó y confirma. Imprime hoja de control, hoja de reparto y comprobante (A4). NO toca el stock. En pruebas: `Ingresos._test`.
   - `deposito.js`: Depósito (alta de productos, ingreso de mercadería, pendientes de publicar). En pruebas: `Deposito._test.exponer()`.
   - `operador.js`: aparato compartido (una cuenta, varias personas): cambio de persona con la llave o un botón; los movimientos salen a nombre de la persona activa.
+  - `menu.js`: menú por grupos: Depósito (Escanear, Stock —con Saldo y Mi historial: cada usuario ve lo suyo y el admin todo—, Mapa, Traslados, Sectores, Ingresos, Depósito), Ventas (Ventas Local, Ventas MeLi —con Planilla y Para preparar—, Stock), Comunicación (Mensajes, Solicitudes), Análisis (Ranking, Promos MeLi, Importar) y Administración (Empleados, Config. Alertas, Auditoría, MeLi Sync; solo con PIN). Stock está en dos grupos (una sola casilla al configurar); un grupo aparece solo si tiene alguna pestaña propia habilitada. El admin ve todo y elige qué pestañas ve cada aparato (se guarda en el aparato: `ss_menu_tabs`; la forma vieja por grupos, `ss_menu_grupos`, se sigue leyendo). El menú se arma apenas aparece la app, antes de cargar datos.
   - `salud.js`: panel de salud del sistema (solo admin).
   - `entorno.js`: entorno de prueba (otra base de datos, sin envíos a Mercado Libre).
 - `firebase-messaging-sw.js`: avisos con la app cerrada y número en el ícono.
@@ -25,7 +28,7 @@ App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore
 5. Antes de subir: `npm run revisar` (revisión + pruebas).
 
 ## Colecciones de Firestore (resumen)
-`stock/{dep}` stock por depósito · `movimientos` historial · `catalogo_chunks` y `config/catalogo_meta` catálogo propio · `catalogo_bk` copias · `config/*` configuraciones (planilla, MeLi, depósitos, sectores, mapas, backups, driveFotos…) · `chats` y `chats/{id}/mensajes` mensajes · `llamadas` señales de llamadas (temporales) · `perfiles` usuarios y avisos · `errores` errores registrados.
+`stock/{dep}` stock por depósito · `movimientos` historial · `catalogo_chunks` y `config/catalogo_meta` catálogo propio · `catalogo_bk` copias · `config/*` configuraciones (planilla, MeLi, depósitos, sectores, mapas, backups, driveFotos…) · `ingresos` ingresos de mercadería (uno por factura) y `config/ingresos_listas` proveedores y transportes · `chats` y `chats/{id}/mensajes` mensajes · `llamadas` señales de llamadas (temporales) · `perfiles` usuarios y avisos · `errores` errores registrados.
 
 ## Próximos pasos del plan
-Sacar de `index.html`, de a un módulo por vez y con sus pruebas: Mensajes, Planilla, Depósito, Odoo, MeLi, Escáner. Cuando la mitad esté afuera, pasar a Vite + TypeScript.
+Sacar de `index.html`, de a un módulo por vez y con sus pruebas: Planilla, Depósito, Odoo, MeLi, Escáner (Mensajes ya está afuera, en `mensajes.js`). Cuando la mitad esté afuera, pasar a Vite + TypeScript.

@@ -17,14 +17,15 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=11" defer></script>
+  <script src="planilla.js?v=12" defer></script>
   <script src="deposito.js?v=2" defer></script>
+  <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=3" defer></script>
-  <script src="menu.js?v=7" defer></script>
+  <script src="menu.js?v=8" defer></script>
   <script src="mensajes.js?v=1" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
-  <script src="entorno.js?v=1"></script>
+  <script src="entorno.js?v=2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
   <script type="module">
@@ -451,6 +452,7 @@
     <div class="tab" data-tab="alertas" id="tabAlertas" style="display:none;">⚙️ Config. Alertas</div>
     <div class="tab" data-tab="auditoria" id="tabAuditoria" style="display:none;">🧮 Auditoría</div>
     <div class="tab" data-tab="meli" id="tabMeli" style="display:none;">🔗 MeLi Sync</div>
+    <div class="tab" data-tab="ingresos">📥 Ingresos</div>
     <div class="tab" data-tab="deposito" id="tabDeposito" style="display:none;">📦 Depósito</div>
   </div>
 
@@ -1407,6 +1409,9 @@
     </div>
   </div>
 
+  <div class="page" id="page-ingresos">
+    <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;" id="ingContent"></div>
+  </div>
   <div class="page" id="page-deposito">
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;" id="depContent"></div>
   </div>
@@ -1598,7 +1603,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121102';
+const APP_BUILD = '2026121107';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2304,6 +2309,7 @@ window.switchTab=function(name){
   if(name==='auditoria')renderAuditoria();
   if(name==='meli')renderMeliTab();
   if(name==='deposito')renderDeposito();
+  if(name==='ingresos'&&window.Ingresos)window.Ingresos.render();
   if(name==='mapa')renderMapa();
   if(name==='mensajes')msgRender();
   if(name==='solicitudes')solRender();
@@ -7688,9 +7694,11 @@ function startMensajeria(){
   iniciarDeposito();
   iniciarOperador();
   iniciarMenu();
+  iniciarIngresos(); // después del menú: el contador de pendientes solo corre si este aparato tiene la pestaña
   msgRegistrarPush();
   msgIniciarLlamadas();
   if(location.hash==='#preguntas'){switchTab('planilla');vmSub('preguntas');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
+  if(location.hash.startsWith('#ingresos')&&window.Ingresos){const id=location.hash.split('=')[1]||'';window.Ingresos.abrirDesdeAviso(id);try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
   if(location.hash==='#mensajes'){switchTab('mensajes');try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 }
 function iniciarMensajes(){
@@ -7712,6 +7720,12 @@ function iniciarDeposito(){
   if(!window.Deposito)return;
   window.Deposito.iniciar({fb,escHtml,showToast:(...a)=>showToast(...a),nombre:getDisplayName,build:APP_BUILD,
     isAdmin:()=>isAdmin,depositos:()=>depositos,sectoresDB:()=>sectoresDB,catalog:()=>catalog});
+}
+function iniciarIngresos(){
+  if(!window.Ingresos)return;
+  window.Ingresos.iniciar({fb,esc:escHtml,toast:(...a)=>showToast(...a),nombre:getDisplayName,isAdmin:()=>isAdmin,
+    depositos:()=>depositos,catalog:()=>catalog,stockEn:(d,k)=>getStockInDep(d,k),
+    user:()=>currentUser,worker:MELI_WORKER_URL,puede:()=>!window.Menu||window.Menu.puede('ingresos')});
 }
 function iniciarPlanilla(){
   if(!window.Planilla)return;
@@ -7736,6 +7750,7 @@ function msgIniciarLlamadas(){
 }
 function stopMensajeria(){
   if(window.Mensajes)window.Mensajes.detener();
+  if(window.Ingresos)window.Ingresos.detener();
   if(window.Llamadas)window.Llamadas.detener();
   msgActualizarBadge();
 }
@@ -8064,7 +8079,7 @@ window.vlProbarSheet=async function(){
 document.getElementById('vlScanInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();vlManScan();}});
 document.getElementById('vlPinInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();vlPinOk();}else if(e.key==='Escape')vlPinCerrar();});
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.tipo==='abrir-mensajes'&&currentUser)switchTab('mensajes');if(e.data&&e.data.tipo==='abrir-preguntas'&&currentUser){switchTab('planilla');vmSub('preguntas');}});
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.tipo==='abrir-mensajes'&&currentUser)switchTab('mensajes');if(e.data&&e.data.tipo==='abrir-preguntas'&&currentUser){switchTab('planilla');vmSub('preguntas');}if(e.data&&e.data.tipo==='abrir-ingresos'&&currentUser&&window.Ingresos)window.Ingresos.abrirDesdeAviso(e.data.id||'');});
 }
 </script>
 </body>
