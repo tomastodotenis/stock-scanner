@@ -153,7 +153,7 @@
         const sku=String(p.sku||'').trim();
         if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
         const ub=ubicarSku(sku);
-        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
+        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,itemId:p.item_id?String(p.item_id):null,variationId:p.variation_id?String(p.variation_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
       });
       if(!out.length){
         st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
@@ -168,7 +168,7 @@
       let conservadas=0;
       out.forEach(r=>{
         const prev=(previas[clavePl(r)]||[]).shift();
-        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;r._conservada=true;idsUsados.add(r.id);conservadas++;}
+        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.foto&&prev.itemId===r.itemId&&prev.variationId===r.variationId){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}r._conservada=true;idsUsados.add(r.id);conservadas++;}
       });
       let nid=0;
       out.forEach(r=>{
@@ -187,6 +187,7 @@
       if(df)df.value='';
       API.render();
       planillaCargarDespachos(); // las fechas de despacho se completan después, sin hacer esperar la lista
+      planillaCargarFotos(); // y las fotos de las publicaciones también
     }catch(err){
       st.style.display='block';st.className='ist err';
       st.innerHTML=`❌ ${err.message}`;
@@ -222,6 +223,59 @@
     if(cambios){API.render();API.guardar();}
   }
   
+  // Foto de cada venta (la de la variante vendida, si la tiene): se pide al Worker de a 40 publicaciones, en segundo plano.
+  // Se guarda en la fila (foto chica y grande) para que los demás aparatos no tengan que volver a pedirla.
+  let _planFotosN=0,_planFotosAuto=false;
+  async function planillaCargarFotos(){
+    const mi=++_planFotosN;
+    const filas=planillaData.concat(listasData).filter(r=>r.itemId&&r.foto===undefined);
+    const ids=[...new Set(filas.map(r=>r.itemId))];
+    if(!ids.length)return;
+    const tandas=[];for(let i=0;i<ids.length;i+=40)tandas.push(ids.slice(i,i+40));
+    const info={};
+    const worker=async()=>{
+      while(tandas.length&&_planFotosN===mi){
+        const t=tandas.shift();
+        try{const rr=await fetch(`${D.workerUrl}/items/fotos?ids=${t.join(',')}`);const dd=await rr.json();Object.assign(info,dd.fotos||{});t.forEach(id=>{if(!info[id])info[id]=null;});}
+        catch(e){console.error('fotos',e);}
+      }
+    };
+    await Promise.all([worker(),worker()]);
+    if(_planFotosN!==mi)return;
+    let cambios=false;
+    planillaData.concat(listasData).forEach(r=>{
+      if(!r.itemId||r.foto!==undefined||!(r.itemId in info))return;
+      const it=info[r.itemId];
+      const v=it&&r.variationId&&it.variantes?it.variantes[r.variationId]:null;
+      r.foto=(v&&v.foto)||(it&&it.foto)||'';r.fotoGrande=(v&&v.grande)||(it&&it.grande)||r.foto;cambios=true;
+    });
+    if(cambios){API.render();API.guardar();}
+  }
+  function planillaFotoHTML(r){
+    if(!r.foto)return`<div class="pl-foto pl-foto-vacia" title="${r.itemId?'Sin foto':'Sin foto (venta cargada desde Excel)'}">📦</div>`;
+    return`<img class="pl-foto" src="${String(r.foto).replace(/"/g,'&quot;')}" alt="" loading="lazy" onclick="planillaVerFoto('${r.id}')" onerror="planillaFotoError(this,'${r.id}')" title="Tocá para agrandar">`;
+  }
+  // Si la miniatura no carga, prueba con la foto grande; si tampoco, deja el ícono de caja
+  window.planillaFotoError=function(img,id){
+    const r=planillaData.concat(listasData).find(x=>x.id===id);
+    if(r&&r.fotoGrande&&img.dataset.reintento!=='1'&&img.src!==r.fotoGrande){img.dataset.reintento='1';img.src=r.fotoGrande;return;}
+    const d=document.createElement('div');d.className='pl-foto pl-foto-vacia';d.textContent='📦';img.replaceWith(d);
+  };
+  window.planillaVerFoto=function(id){
+    const r=planillaData.concat(listasData).find(x=>x.id===id);if(!r||!r.foto)return;
+    const ov=document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px;cursor:zoom-out;';
+    const img=document.createElement('img');img.src=r.fotoGrande||r.foto;img.alt='';img.style.cssText='max-width:100%;max-height:78vh;border-radius:10px;background:#fff;object-fit:contain;';
+    const t=document.createElement('div');t.style.cssText='color:#fff;font-size:.9rem;text-align:center;max-width:600px;';t.textContent=(r.unidades>1?r.unidades+' × ':'')+(r.titulo||'')+(r.sku?' · '+r.sku:'')+(r.sector&&r.sector!=='—'?' · '+r.sector:'');
+    ov.append(img,t);ov.onclick=()=>ov.remove();document.body.appendChild(ov);
+  };
+  function planillaEstiloFotos(){
+    if(document.getElementById('plFotoEstilo'))return;
+    const st=document.createElement('style');st.id='plFotoEstilo';
+    st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}';
+    document.head.appendChild(st);
+  }
+
   // Devuelve las filas de la planilla que coinciden con el buscador y el depósito elegidos
   // (lo mismo que se ve en pantalla) — usado tanto para pintar la tabla como para exportar.
   function planillaModoOrden(){
@@ -334,6 +388,9 @@
     document.getElementById('planillaEmpty').style.display=hasData?'none':'block';
     const dd0=document.getElementById('planillaDias');if(dd0&&!hasData)dd0.style.display='none';
     if(!hasData)return;
+    planillaEstiloFotos();
+    // Ventas traídas antes de que existieran las fotos: se completan solas una vez por sesión
+    if(!_planFotosAuto&&planillaData.concat(listasData).some(r=>r.itemId&&r.foto===undefined)){_planFotosAuto=true;setTimeout(planillaCargarFotos,1500);}
   
     if(!diaElegido){ // la primera vez abre en "Para hoy" si hay algo para hoy
       diaElegido=true;
@@ -400,10 +457,13 @@
       <div class="stbl-row" style="grid-template-columns:50px 110px 1fr 160px 120px 50px;min-width:690px;${r.checked?'opacity:.45;':''}">
         <div class="rqty" style="border-right:1px solid var(--border);">${r.checked?'✅':r.unidades}</div>
         <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku}</div>
-        <div style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">
+        <div style="border-right:1px solid var(--border);display:flex;gap:8px;align-items:flex-start;min-width:0;">
+          ${planillaFotoHTML(r)}
+          <div style="min-width:0;${r.checked?'text-decoration:line-through;':''}">
           <div class="rname">${r.titulo||'—'}</div>
           ${r.variante?`<div class="rsku">${planillaVarianteHTML(r.variante)}</div>`:''}
           ${planillaDespachoHTML(r)}
+          </div>
         </div>
         <div class="rsec" style="border-right:1px solid var(--border);${r.sinUbicar?'color:var(--danger);':''}">${r.deposito}</div>
         <div class="rsec" style="border-right:1px solid var(--border);">${r.sector}</div>
@@ -555,7 +615,7 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar;
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos;
   }
 
   window.Planilla = {
@@ -565,6 +625,6 @@
     despachadas: () => despachadasData,
     // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
     refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
-    _test: { guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    _test: { cargarFotos: () => API.cargarFotos(), guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();
