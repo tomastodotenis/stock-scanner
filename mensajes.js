@@ -3,6 +3,8 @@
 // chats/todos: canal general que ve todo el equipo. Los mensajes viven en chats/{chatId}/mensajes.
 // Módulo aislado: no usa variables de index.html. Lo que necesita (sesión, Firebase, avisos, sonido, presencia) llega por iniciar({...}).
 // La pantalla (HTML y estilos .msg-*) sigue en index.html; acá está la lógica.
+// Confirmaciones (como WhatsApp), en el documento del chat: entregado.{uid} = hasta cuándo le llegaron los mensajes a su app,
+// leido.{uid} = hasta cuándo los vio con el chat abierto. En mis mensajes: 🕓 enviando · ✓ enviado · ✓✓ entregado · ✓✓ azul leído.
 (function () {
   'use strict';
   let H = null;
@@ -43,6 +45,18 @@
       if (viendo(id)) marcarLeido(id);
       else avisar(id, data);
     }
+    // Me llegó un mensaje que todavía no figuraba como entregado (también los que llegaron con la app cerrada)
+    if (data.ultimoDe && data.ultimoDe !== miUid() && !viendo(id)) {
+      const yo = miUid();
+      if (ms && ms > tsMs((data.entregado || {})[yo]) && ms > tsMs((data.leido || {})[yo])) marcarEntregado(id);
+    }
+  }
+  async function marcarEntregado(chatId) {
+    const yo = miUid(), chat = chatsDB[chatId];
+    if (!yo || !chat) return;
+    chat.entregado = { ...(chat.entregado || {}), [yo]: Math.max(Date.now(), tsMs(chat.ultimoAt)) };
+    try { const { db, doc, setDoc, serverTimestamp } = H.fb(); await setDoc(doc(db, 'chats', chatId), { entregado: { [yo]: serverTimestamp() } }, { merge: true }); }
+    catch (e) { console.error(e); }
   }
   function avisar(id, data) {
     const de = data.ultimoDeNombre || nombre(data.ultimoDe);
@@ -66,8 +80,27 @@
     // marca local al instante (evita escrituras repetidas mientras llega la confirmación)
     chat.leido = { ...(chat.leido || {}), [yo]: Math.max(Date.now(), tsMs(chat.ultimoAt)) };
     badge();
-    try { const { db, doc, setDoc, serverTimestamp } = H.fb(); await setDoc(doc(db, 'chats', chatId), { leido: { [yo]: serverTimestamp() } }, { merge: true }); }
+    try { const { db, doc, setDoc, serverTimestamp } = H.fb(); await setDoc(doc(db, 'chats', chatId), { leido: { [yo]: serverTimestamp() }, entregado: { [yo]: serverTimestamp() } }, { merge: true }); }
     catch (e) { console.error(e); }
+  }
+
+  // ── Confirmaciones de entrega y lectura de mis mensajes ──
+  // Devuelve {estado: 'enviando'|'enviado'|'entregado'|'leido', vieron:[nombres], llegaron:[nombres], total}
+  function estadoMensaje(chatId, m) {
+    const chat = chatsDB[chatId] || {}, at = tsMs(m.at);
+    if (m.pendiente || !at) return { estado: 'enviando', vieron: [], llegaron: [], total: 0 };
+    const yo = miUid();
+    const otros = chatId === 'todos' ? Object.keys(usuariosDB).filter(u => u !== yo) : chatId.split('_').filter(u => u !== yo);
+    const leyo = u => tsMs((chat.leido || {})[u]) >= at;
+    const llego = u => leyo(u) || tsMs((chat.entregado || {})[u]) >= at;
+    const vieron = otros.filter(leyo), llegaron = otros.filter(llego);
+    const estado = otros.length && vieron.length === otros.length ? 'leido' : otros.length && llegaron.length === otros.length ? 'entregado' : 'enviado';
+    return { estado, vieron: vieron.map(nombre), llegaron: llegaron.map(nombre), total: otros.length };
+  }
+  function ticksHTML(e) {
+    if (e.estado === 'enviando') return '<span class="msg-tick" title="Enviando">🕓</span>';
+    if (e.estado === 'enviado') return '<span class="msg-tick" title="Enviado">✓</span>';
+    return `<span class="msg-tick${e.estado === 'leido' ? ' leido' : ''}" title="${e.estado === 'leido' ? 'Leído' : 'Entregado'}">✓✓</span>`;
   }
 
   // ── Escucha de Firestore ──
@@ -88,12 +121,14 @@
       snap.docs.forEach(d => procesarChat(d.id, d.data({ serverTimestamps: 'estimate' }), inicial));
       listo.dm = true;
       badge(); render();
+      if (chatAbierto && chatAbierto !== 'todos' && paginaActiva()) renderHilo(); // actualiza los ✓✓
     }, err => { console.error('chats', err); H.logError('mensajes-chats', err && err.message); });
     unsubTodos = onSnapshot(doc(db, 'chats', 'todos'), snap => {
       const inicial = !listo.todos;
       if (snap.exists()) procesarChat('todos', snap.data({ serverTimestamps: 'estimate' }), inicial);
       listo.todos = true;
       badge(); render();
+      if (chatAbierto === 'todos' && paginaActiva()) renderHilo();
     }, err => { console.error('todos', err); H.logError('mensajes-todos', err && err.message); });
   }
   function detener() {
@@ -118,12 +153,12 @@
     }
     if (window.Avisos) window.Avisos.pintarBotonPermiso();
   }
-  function filaHTML(onclick, avatar, avatarCls, online, nom, prev, hora, sinLeer) {
+  function filaHTML(onclick, avatar, avatarCls, online, nom, prev, hora, sinLeer, ticks) {
     return `<div class="msg-fila${sinLeer ? ' no-leido' : ''}" onclick="${onclick}">
     <div class="msg-avatar ${avatarCls}">${avatar}${online === null ? '' : `<span class="msg-dot${online ? ' on' : ''}"></span>`}</div>
     <div style="flex:1;min-width:0;">
       <div class="msg-fila-top"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(nom)}</b><span class="msg-hora">${hora}</span></div>
-      <div class="msg-prev">${esc(prev)}</div>
+      <div class="msg-prev">${ticks || ''}${esc(prev)}</div>
     </div>
     ${sinLeer ? '<span class="msg-unread"></span>' : ''}
   </div>`;
@@ -134,16 +169,20 @@
     const quien = chat.ultimoDe === yo ? 'Vos: ' : (esTodos ? (chat.ultimoDeNombre || nombre(chat.ultimoDe)) + ': ' : '');
     return quien + chat.ultimoMsg;
   }
+  function previewTicks(chat) {
+    if (!chat || !chat.ultimoMsg || chat.ultimoDe !== miUid()) return '';
+    return ticksHTML(estadoMensaje(chat.id, { at: chat.ultimoAt })) + ' ';
+  }
   function renderLista() {
     const cont = document.getElementById('msgLista'); if (!cont) return;
     const yo = miUid();
     const t = chatsDB.todos;
-    let html = filaHTML("msgAbrir('todos')", '📢', 'todos', null, 'Todos', preview(t, true), cuando(t && t.ultimoAt), noLeido(t));
+    let html = filaHTML("msgAbrir('todos')", '📢', 'todos', null, 'Todos', preview(t, true), cuando(t && t.ultimoAt), noLeido(t), previewTicks(t));
     const otros = Object.values(usuariosDB).filter(u => u.uid !== yo).map(u => ({ u, chat: chatsDB[dmId(u.uid)] }));
     otros.sort((a, b) => (noLeido(b.chat) - noLeido(a.chat)) || (tsMs(b.chat && b.chat.ultimoAt) - tsMs(a.chat && a.chat.ultimoAt)) || nombre(a.u.uid).localeCompare(nombre(b.u.uid)));
     html += otros.map(({ u, chat }) => {
       const nom = nombre(u.uid);
-      return filaHTML(`msgAbrir('${dmId(u.uid)}','${u.uid}')`, esc(nom.charAt(0).toUpperCase()), '', enLinea(u.uid), nom, preview(chat, false), cuando(chat && chat.ultimoAt), noLeido(chat));
+      return filaHTML(`msgAbrir('${dmId(u.uid)}','${u.uid}')`, esc(nom.charAt(0).toUpperCase()), '', enLinea(u.uid), nom, preview(chat, false), cuando(chat && chat.ultimoAt), noLeido(chat), previewTicks(chat));
     }).join('');
     if (!otros.length) html += '<div class="empty" style="padding:18px;"><p>Cuando otros usuarios entren a la app, van a aparecer acá.</p></div>';
     cont.innerHTML = html;
@@ -174,7 +213,14 @@
       let sep = ''; if (dia !== ultDia) { ultDia = dia; sep = `<div class="msg-dia">${dia}</div>`; }
       const hora = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
       const autor = (!mio && chatAbierto === 'todos') ? `<div class="msg-autor">${esc(m.deNombre || nombre(m.de))}</div>` : '';
-      return sep + `<div class="msg-burbuja${mio ? ' mia' : ''}">${autor}<div class="msg-texto">${esc(m.texto).replace(/\n/g, '<br>')}</div><div class="msg-hora-b">${hora}</div></div>`;
+      let pie = hora;
+      if (mio) {
+        const e = estadoMensaje(chatAbierto, m);
+        const visto = chatAbierto === 'todos' && e.total && e.estado !== 'enviando' ? ` <span class="msg-vistos">👁 ${e.vieron.length}/${e.total}</span>` : '';
+        pie = `${hora}${visto} ${ticksHTML(e)}`;
+      }
+      const toque = mio && m.id ? ` onclick="msgInfo('${esc(m.id)}')" style="cursor:pointer;"` : '';
+      return sep + `<div class="msg-burbuja${mio ? ' mia' : ''}"${toque}>${autor}<div class="msg-texto">${esc(m.texto).replace(/\n/g, '<br>')}</div><div class="msg-hora-b">${pie}</div></div>`;
     }).join('');
     h.scrollTop = h.scrollHeight;
   }
@@ -189,7 +235,7 @@
     const { db, collection, query, orderBy, limit, onSnapshot } = H.fb();
     unsubHilo = onSnapshot(query(collection(db, 'chats', chatId, 'mensajes'), orderBy('at', 'desc'), limit(150)), snap => {
       if (chatAbierto !== chatId) return;
-      mensajesChat = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) })).reverse();
+      mensajesChat = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }), pendiente: !!(d.metadata && d.metadata.hasPendingWrites) })).reverse();
       renderHilo();
       if (viendo(chatId) && noLeido(chatsDB[chatId])) marcarLeido(chatId);
     }, err => {
@@ -233,6 +279,18 @@
       if (H.notificarPush) H.notificarPush(chatId);
     } catch (e) { console.error('aviso llamada', e); }
   }
+  // Tocar un mensaje mío: a quién le llegó y quién lo leyó
+  function info(msgId) {
+    const m = mensajesChat.find(x => x.id === msgId); if (!m || !H) return;
+    const e = estadoMensaje(chatAbierto, m);
+    if (e.estado === 'enviando') { H.toast('🕓 Enviando…', 'ok'); return; }
+    if (chatAbierto !== 'todos') {
+      H.toast(e.estado === 'leido' ? '✓✓ Leído' : e.estado === 'entregado' ? '✓✓ Entregado (todavía no lo leyó)' : '✓ Enviado (todavía no le llegó: no abrió la app)', 'ok');
+      return;
+    }
+    const sinVer = e.llegaron.filter(n => !e.vieron.includes(n));
+    H.toast(`👁 Lo vieron (${e.vieron.length}/${e.total}): ${e.vieron.join(', ') || 'nadie todavía'}${sinVer.length ? ` · Le llegó a: ${sinVer.join(', ')}` : ''}`, 'ok');
+  }
   function llamar() {
     if (!window.Llamadas || !chatOtroUid) { if (H) H.toast('Las llamadas no están disponibles', 'err'); return; }
     window.Llamadas.llamar(chatOtroUid);
@@ -254,10 +312,11 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', conectarCaja); else conectarCaja();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
+  window.msgInfo = info;
   window.msgAbrir = abrir; window.msgVolver = volver; window.msgEnviar = enviar; window.msgLlamar = llamar;
   window.Mensajes = {
     iniciar, detener, render, badge, miUid, nombre, avisoChat, abrir, volver, enviar,
     noLeidos: cantidadNoLeidos,
-    _test: { dmId, noLeido, chats: () => chatsDB, usuarios: () => usuariosDB, abierto: () => chatAbierto, mensajes: () => mensajesChat },
+    _test: { dmId, noLeido, estadoMensaje, chats: () => chatsDB, usuarios: () => usuariosDB, abierto: () => chatAbierto, mensajes: () => mensajesChat },
   };
 })();

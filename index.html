@@ -22,7 +22,7 @@
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
   <script src="menu.js?v=8" defer></script>
-  <script src="mensajes.js?v=1" defer></script>
+  <script src="mensajes.js?v=2" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=2"></script>
@@ -395,6 +395,7 @@
     .msg-autor{font-size:.68rem;font-weight:700;color:var(--purple-text);margin-bottom:2px;}
     .msg-texto{font-size:.85rem;line-height:1.4;word-break:break-word;}
     .msg-hora-b{font-size:.62rem;color:var(--muted);text-align:right;margin-top:3px;}
+    .msg-tick{font-size:.66rem;letter-spacing:-2px;color:var(--muted);font-weight:700;margin-left:2px;}.msg-tick.leido{color:#3b82f6;}.msg-vistos{font-size:.6rem;color:var(--muted);}
     .msg-dia{align-self:center;font-size:.66rem;color:var(--muted);background:var(--surface2);border-radius:10px;padding:2px 9px;margin:6px 0;}
   </style>
 </head>
@@ -1619,7 +1620,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121108';
+const APP_BUILD = '2026121109';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });

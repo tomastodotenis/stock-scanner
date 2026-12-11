@@ -134,3 +134,58 @@ test('Mensajes: el canal Todos muestra el autor, oculta Llamar y un mensaje con 
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Mensajes: confirmación de entregado y de lectura (✓, ✓✓, ✓✓ azul) y quién lo vio en Todos', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(async (armar) => {
+      const fb = eval('(' + armar + ')')();
+      const toasts = [];
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.getElementById('page-mensajes').classList.add('active');
+      Mensajes.iniciar({ fb, usuario: () => ({ uid: 'yo' }), nombreYo: () => 'Tomi', toast: t => toasts.push(t), esc: escHtml, logError: () => {}, enLinea: () => false });
+      const S = window.__subs, out = {};
+      const perfiles = [{ id: 'yo', data: () => ({ nombre: 'Tomi' }) }, { id: 'mati', data: () => ({ nombre: 'Mati' }) }, { id: 'ana', data: () => ({ nombre: 'Ana' }) }];
+      S.perfiles({ forEach: f => perfiles.forEach(f) });
+      const dm = extra => ({ docs: [{ id: 'mati_yo', data: () => ({ tipo: 'dm', miembros: ['mati', 'yo'], ultimoMsg: 'hola', ultimoDe: 'yo', ultimoAt: 3000, leido: { yo: 3000 }, ...extra }) }] });
+      S.chats(dm({}));
+      S['chats/todos']({ exists: () => false });
+      out.listaEnviado = document.getElementById('msgLista').querySelector('.msg-tick').textContent;
+
+      msgAbrir('mati_yo', 'mati');
+      S['chats/mati_yo/mensajes']({ docs: [
+        { id: 'p', data: () => ({ de: 'yo', texto: 'enviando', at: 4000 }), metadata: { hasPendingWrites: true } },
+        { id: 'b', data: () => ({ de: 'yo', texto: 'segundo', at: 3000 }) },
+        { id: 'a', data: () => ({ de: 'yo', texto: 'primero', at: 2000 }) },
+      ] });
+      const ticks = () => [...document.querySelectorAll('#msgHilo .msg-tick')].map(t => t.textContent + (t.classList.contains('leido') ? ' azul' : ''));
+      out.sinNada = ticks();
+      S.chats(dm({ entregado: { mati: 3500 }, leido: { yo: 3000, mati: 2500 } }));  // le llegaron los dos, leyó el primero
+      out.mitad = ticks();
+      msgInfo('b'); out.infoB = toasts[toasts.length - 1];
+
+      // Me llega un mensaje con el chat cerrado: queda marcado como entregado (sin marcar leído)
+      msgVolver(); window.__escritos.length = 0;
+      S.chats({ docs: [{ id: 'ana_yo', data: () => ({ tipo: 'dm', miembros: ['ana', 'yo'], ultimoMsg: 'che', ultimoDe: 'ana', ultimoAt: 5000, leido: {} }) }] });
+      out.entregadoEscrito = window.__escritos.filter(e => e.path === 'chats/ana_yo').map(e => Object.keys(e.data));
+
+      // Canal Todos: cuántos lo vieron
+      msgAbrir('todos');
+      S['chats/todos']({ exists: () => true, data: () => ({ tipo: 'todos', ultimoMsg: 'aviso', ultimoDe: 'yo', ultimoAt: 6000, leido: { ana: 6100 }, entregado: { mati: 6050 } }) });
+      S['chats/todos/mensajes']({ docs: [{ id: 't1', data: () => ({ de: 'yo', texto: 'aviso', at: 6000 }) }] });
+      out.todos = { vistos: document.querySelector('#msgHilo .msg-vistos').textContent, ticks: ticks() };
+      msgInfo('t1'); out.infoTodos = toasts[toasts.length - 1];
+      Mensajes.detener();
+      return out;
+    }, armarFalso.toString());
+    assert.equal(r.listaEnviado, '✓', 'en la lista, mi último mensaje muestra su estado');
+    assert.deepEqual(r.sinNada, ['✓', '✓', '🕓']);
+    assert.deepEqual(r.mitad, ['✓✓ azul', '✓✓', '🕓'], 'leído el primero, entregado el segundo');
+    assert.match(r.infoB, /Entregado/);
+    assert.deepEqual(r.entregadoEscrito, [['entregado']]);
+    assert.equal(r.todos.vistos, '👁 1/2');
+    assert.deepEqual(r.todos.ticks, ['✓✓'], 'a los dos les llegó, uno solo lo vio');
+    assert.match(r.infoTodos, /Lo vieron \(1\/2\): Ana · Le llegó a: Mati/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
