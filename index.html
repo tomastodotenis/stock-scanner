@@ -20,7 +20,7 @@
   <script src="planilla.js?v=12" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
-  <script src="operador.js?v=3" defer></script>
+  <script src="operador.js?v=4" defer></script>
   <script src="menu.js?v=8" defer></script>
   <script src="mensajes.js?v=1" defer></script>
   <script src="llamadas.js?v=6" defer></script>
@@ -448,7 +448,7 @@
     <div class="tab" data-tab="promos">🏷️ Promos MeLi</div>
     <div class="tab" data-tab="import">⬆️ Importar</div>
     <div class="tab" data-tab="ventas">🛒 Ventas Local</div>
-    <div class="tab" data-tab="empleados" id="tabEmpleados" style="display:none;">👤 Empleados</div>
+    <div class="tab" data-tab="empleados" id="tabEmpleados" style="display:none;">👤 Usuarios</div>
     <div class="tab" data-tab="alertas" id="tabAlertas" style="display:none;">⚙️ Config. Alertas</div>
     <div class="tab" data-tab="auditoria" id="tabAuditoria" style="display:none;">🧮 Auditoría</div>
     <div class="tab" data-tab="meli" id="tabMeli" style="display:none;">🔗 MeLi Sync</div>
@@ -943,8 +943,23 @@
   <!-- EMPLEADOS -->
   <div class="page" id="page-empleados">
     <div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" id="usrBtnApp" onclick="usrVista('app')">📱 Usuarios de la app</button>
+        <button class="btn btn-ghost btn-sm" id="usrBtnTras" onclick="usrVista('traslados')">🔑 Autorizados a traslados</button>
+      </div>
+      <div id="usrApp" style="display:flex;flex-direction:column;gap:11px;">
+        <div style="font-size:.76rem;color:var(--muted);">Todas las cuentas que entraron a la app. 🟢 = la está usando ahora.</div>
+        <div class="stbl">
+          <div style="padding:8px 13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
+            <span class="slabel">Usuarios de la app</span><span id="usrCnt" style="color:var(--accent-text);font-size:.78rem;font-weight:700;"></span>
+          </div>
+          <div id="usrList"><div class="empty"><div class="icon">⏳</div><p>Cargando usuarios…</p></div></div>
+        </div>
+      </div>
+      <div id="usrTraslados" style="display:none;flex-direction:column;gap:11px;">
+      <div style="font-size:.76rem;color:var(--muted);">Personas que pueden hacer traslados (y cambiar de persona en un aparato compartido) escaneando su código de barras.</div>
       <div class="card">
-        <h3 style="font-size:.83rem;font-weight:600;margin-bottom:9px;">➕ Nuevo empleado</h3>
+        <h3 style="font-size:.83rem;font-weight:600;margin-bottom:9px;">➕ Nuevo autorizado a traslados</h3>
         <div style="display:flex;flex-direction:column;gap:7px;">
           <input id="empNombre" type="text" class="inp" placeholder="Nombre y apellido" />
           <input id="empCodigo" type="text" class="inp" placeholder="Código de barras" autocomplete="off" />
@@ -953,9 +968,10 @@
       </div>
       <div class="stbl">
         <div style="padding:8px 13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
-          <span class="slabel">Empleados</span><span id="empCnt" style="color:var(--accent-text);font-size:.78rem;font-weight:700;">0</span>
+          <span class="slabel">Autorizados a traslados</span><span id="empCnt" style="color:var(--accent-text);font-size:.78rem;font-weight:700;">0</span>
         </div>
-        <div id="empList"><div class="empty"><div class="icon">👤</div><p>Sin empleados.</p></div></div>
+        <div id="empList"><div class="empty"><div class="icon">👤</div><p>Sin autorizados.</p></div></div>
+      </div>
       </div>
     </div>
   </div>
@@ -981,7 +997,7 @@
           <button class="btn btn-ghost btn-sm" onclick="abrirScanRapido(tScanResp)">📷</button>
           <button class="btn btn-ghost btn-sm" onclick="confirmarResp()">✓</button>
         </div>
-        <div style="font-size:.7rem;color:var(--muted);margin-top:5px;">🔒 Escaneá tu código de barras (cargado en Empleados) para habilitar los pasos siguientes</div>
+        <div style="font-size:.7rem;color:var(--muted);margin-top:5px;">🔒 Escaneá tu código de barras (cargado en Usuarios → Autorizados a traslados) para habilitar los pasos siguientes</div>
         <div id="respConf" style="display:none;margin-top:7px;font-size:.8rem;color:var(--accent-text);font-weight:600;"></div>
       </div>
 
@@ -1603,7 +1619,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121107';
+const APP_BUILD = '2026121108';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2258,7 +2274,7 @@ function listenPresence(){
     presenceByName=map;
     presenceByUid=mapUid;
     msgRender();
-    if(document.getElementById('page-empleados')?.classList.contains('active'))renderEmpleados();
+    if(document.getElementById('page-empleados')?.classList.contains('active')){renderEmpleados();renderUsuariosApp();}
   },err=>console.error('presence listen',err));
 }
 function startPresence(){
@@ -2267,7 +2283,7 @@ function startPresence(){
   presenceInterval=setInterval(presenceHeartbeat,PRESENCE_INTERVAL_MS);
   listenPresence();
   // fuerza un re-render periódico para que un usuario que se colgó pase a "Sin conexión" sin esperar un nuevo latido de otro
-  setInterval(()=>{ if(document.getElementById('page-empleados')?.classList.contains('active'))renderEmpleados(); msgRender(); },15000);
+  setInterval(()=>{ if(document.getElementById('page-empleados')?.classList.contains('active')){renderEmpleados();renderUsuariosApp();} msgRender(); },15000);
 }
 function stopPresence(){
   if(presenceInterval){clearInterval(presenceInterval);presenceInterval=null;}
@@ -2285,7 +2301,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>swit
 document.querySelector('.tabs')?.addEventListener('wheel',e=>{const el=e.currentTarget;if(el.scrollWidth>el.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){el.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
 window.switchTab=function(name){
   if(window.Menu&&!window.Menu.puede(name)){showToast('Esa pestaña no está habilitada en este aparato','err');return;}
-  if(name==='empleados'&&!isAdmin){showToast('Solo el administrador puede ver Empleados','err');return;}
+  if(name==='empleados'&&!isAdmin){showToast('Solo el administrador puede ver Usuarios','err');return;}
   if(name==='auditoria'&&!isAdmin){showToast('Solo el administrador puede ver Auditoría','err');return;}
   if(name==='meli'&&!isAdmin){showToast('Solo el administrador puede ver esto','err');return;}
   if(name==='deposito'&&!isAdmin){showToast('Solo el administrador puede ver esto','err');return;}
@@ -2299,7 +2315,7 @@ window.switchTab=function(name){
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));
   if(name==='stock')renderStock();
   if(name==='sectores'){renderSectores();updateSecSelects();if(isAdmin)vsRender();}
-  if(name==='empleados'){renderEmpleados();}
+  if(name==='empleados'){renderEmpleados();renderUsuariosApp(true);}
   if(name==='traslados')updateTrasladoSels();
   if(name==='alertas')renderAlertas();
   if(name==='traslados'){updateTrasladoSels();resetTraslado();}
@@ -4512,13 +4528,13 @@ window.crearEmpleado=async function(){
   empleados[id]={id,nombre:n,codigo:cod};
   document.getElementById('empNombre').value='';document.getElementById('empCodigo').value='';
   await fbSaveEmpleados();renderEmpleados();
-  showToast(`Empleado ${n} creado`,'ok');
+  showToast(`${n} quedó autorizado a traslados`,'ok');
 };
 window.eliminarEmpleado=async function(id){
-  if(!isAdmin){showToast('Solo el administrador puede eliminar empleados','err');return;}
+  if(!isAdmin){showToast('Solo el administrador puede eliminar autorizados','err');return;}
   if(!confirm(`¿Eliminar "${empleados[id]?.nombre}"?`))return;
   delete empleados[id];
-  await fbSaveEmpleados();renderEmpleados();showToast('Empleado eliminado','ok');
+  await fbSaveEmpleados();renderEmpleados();showToast('Autorizado eliminado','ok');
 };
 window.editarEmpleado=async function(id){
   const n=prompt('Nuevo nombre:',empleados[id].nombre);
@@ -4535,7 +4551,7 @@ function renderEmpleados(){
   const l=document.getElementById('empList'),c=document.getElementById('empCnt');
   if(!l)return;
   const keys=Object.keys(empleados);if(c)c.textContent=keys.length;
-  if(!keys.length){l.innerHTML='<div class="empty"><div class="icon">👤</div><p>Sin empleados.</p></div>';return;}
+  if(!keys.length){l.innerHTML='<div class="empty"><div class="icon">👤</div><p>Sin autorizados.</p></div>';return;}
   const now=Date.now();
   l.innerHTML=Object.values(empleados).sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(e=>{
     const ls=presenceByName[e.nombre];
@@ -4548,6 +4564,57 @@ function renderEmpleados(){
       <button class="btn btn-ghost btn-sm" onclick="editarEmpleado('${e.id}')">✏️</button>
       <button class="btn btn-danger btn-sm" onclick="eliminarEmpleado('${e.id}')">🗑</button>
     </div>`;
+  }).join('');
+}
+
+// ── USUARIOS DE LA APP (cuentas que entraron, con su estado) ──
+let usrPerfiles=null,usrCargando=false,usrCargadoAt=0;
+window.usrVista=function(v){
+  const app=v!=='traslados';
+  document.getElementById('usrApp').style.display=app?'flex':'none';
+  document.getElementById('usrTraslados').style.display=app?'none':'flex';
+  document.getElementById('usrBtnApp').className='btn btn-sm '+(app?'btn-primary':'btn-ghost');
+  document.getElementById('usrBtnTras').className='btn btn-sm '+(app?'btn-ghost':'btn-primary');
+  if(app)renderUsuariosApp(true);else renderEmpleados();
+};
+async function usrCargar(){
+  if(usrCargando)return;usrCargando=true;
+  try{const{db,collection,getDocs}=fb();const sn=await getDocs(collection(db,'perfiles'));usrPerfiles=sn.docs.map(d=>({uid:d.id,...d.data()}));usrCargadoAt=Date.now();}
+  catch(e){console.error('usuarios',e);if(!usrPerfiles)usrPerfiles=[];}
+  usrCargando=false;renderUsuariosApp();
+}
+function usrHace(iso){
+  const t=new Date(iso).getTime();if(!t)return '';
+  const min=Math.round((Date.now()-t)/60000);
+  if(min<60)return`hace ${Math.max(min,1)} min`;
+  const h=Math.round(min/60);if(h<24)return`hace ${h} h`;
+  const d=Math.floor(h/24);if(d<7)return`hace ${d} día${d===1?'':'s'}`;
+  return new Date(t).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'});
+}
+function renderUsuariosApp(recargar){
+  const l=document.getElementById('usrList'),c=document.getElementById('usrCnt');
+  if(!l)return;
+  if(recargar||!usrPerfiles||Date.now()-usrCargadoAt>60000){if(!usrPerfiles){l.innerHTML='<div class="empty"><div class="icon">⏳</div><p>Cargando usuarios…</p></div>';}usrCargar();if(!usrPerfiles)return;}
+  const now=Date.now();
+  const enLinea=u=>{const ls=presenceByUid[u.uid];return !!ls&&(now-ls)<PRESENCE_STALE_MS;};
+  const autorizados=new Set(Object.values(empleados).map(e=>String(e.nombre||'').trim().toLowerCase()));
+  const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||String(b.ultimoIngreso||'').localeCompare(String(a.ultimoIngreso||''))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const on=lista.filter(enLinea).length;
+  if(c)c.textContent=`${lista.length}${on?` · 🟢 ${on} en línea`:''}`;
+  if(!lista.length){l.innerHTML='<div class="empty"><div class="icon">📱</div><p>Todavía no hay usuarios registrados.</p></div>';return;}
+  l.innerHTML=lista.map(u=>{
+    const ol=enLinea(u);
+    const yo=currentUser&&u.uid===currentUser.uid;
+    const estado=ol?'<span style="color:#22c55e;font-weight:700;">🟢 En línea</span>':(u.ultimoIngreso?`⚪ Último ingreso ${usrHace(u.ultimoIngreso)}`:'⚪ Sin conexión');
+    const extras=[
+      (u.pushTokens||[]).length?'🔔 Avisos activos':'',
+      u.operador?`👥 La está usando: ${escHtml(u.operador)}`:'',
+      autorizados.has(String(u.nombre||'').trim().toLowerCase())?'🔑 Autorizado a traslados':'',
+    ].filter(Boolean).join(' · ');
+    return`<div class="sec-row"><div style="flex:1;min-width:0;">
+      <div class="sec-name">👤 ${escHtml(u.nombre||'(sin nombre)')}${yo?' <span style="font-size:.7rem;color:var(--muted);">(vos)</span>':''}</div>
+      <div class="sec-meta">${escHtml(u.email||'')}${u.email?' · ':''}${estado}</div>
+      ${extras?`<div class="sec-meta">${extras}</div>`:''}</div></div>`;
   }).join('');
 }
 
@@ -4571,7 +4638,7 @@ window.confirmarResp=function(){
   if(!v&&window.Operador&&window.Operador.actual()){const eo=Object.values(empleados).find(e=>e.nombre===window.Operador.actual());if(eo)v=eo.codigo;} // aparato compartido: responsable = quien está usando la app
   if(!v){showToast('Escaneá el código de barras del responsable','err');return;}
   const emp=Object.values(empleados).find(e=>e.codigo===v);
-  if(!emp){showToast('Código no registrado. Cargalo en la sección Empleados.','err');return;}
+  if(!emp){showToast('Código no registrado. Cargalo en Usuarios → Autorizados a traslados.','err');return;}
   traslado.responsable=emp.nombre;
   const now=new Date();
   const c=document.getElementById('respConf');c.style.display='block';
@@ -4943,6 +5010,8 @@ async function fbLoadProfile(){
   try{
     const{db,doc,getDoc,setDoc}=fb();
     const pf=await getDoc(doc(db,'perfiles',currentUser.uid));
+    // Último ingreso (se ve en Usuarios → Usuarios de la app)
+    setDoc(doc(db,'perfiles',currentUser.uid),{ultimoIngreso:new Date().toISOString(),email:currentUser.email||''},{merge:true}).catch(e=>console.error('ultimo ingreso',e));
     if(pf.exists() && pf.data().nombre){
       localStorage.setItem('ss_displayName', pf.data().nombre);
       updateDisplayName();

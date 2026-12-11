@@ -1,5 +1,5 @@
 // Aparato compartido: una sola cuenta, varias personas. Quien está usando la app se cambia con un botón
-// o escaneando su "llave" (el código personal que ya se carga en Empleados). Cada movimiento queda a nombre
+// o escaneando su "llave" (el código personal que se carga en Usuarios → Autorizados a traslados). Cada movimiento queda a nombre
 // de la persona activa. Módulo aislado: lo que necesita se lo pasa index.html en `iniciar`.
 (function () {
   'use strict';
@@ -37,7 +37,7 @@
   function pintar() {
     const act = actual(), admin = H.esAdmin();
     const btns = lista().map(e => `<button class="btn ${e.nombre === act ? 'btn-primary' : 'btn-ghost'}" data-op="${H.esc(e.nombre)}" style="justify-content:center;padding:14px 10px;font-size:1rem;">👤 ${H.esc(e.nombre)}</button>`).join('')
-      || '<div style="color:var(--muted);font-size:.8rem;text-align:center;">Todavía no hay empleados cargados (se cargan en la pestaña Empleados).</div>';
+      || '<div style="color:var(--muted);font-size:.8rem;text-align:center;">Todavía no hay autorizados cargados (se cargan en Usuarios → Autorizados a traslados).</div>';
     modal.innerHTML = `<div class="profile-card"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">¿Quién está usando la app?</h2>
       <div style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;">${btns}</div>
       ${act ? '<button class="btn btn-ghost btn-sm" id="opCerrar" style="justify-content:center;">Cerrar</button>' : ''}
