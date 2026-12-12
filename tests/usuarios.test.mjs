@@ -14,6 +14,7 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
         { id: 'U4', data: () => ({ nombre: 'Verónica', email: 'vero@tt.com' }) },
         { id: 'U5', data: () => ({ nombre: 'Yami Trellini', email: 'yami@tt.com' }) },
       ] }) };
+      permisosDB = { U1: ['ventas', 'planilla'] };
       presenceByUid = { U2: Date.now(), U4: Date.now(), U5: Date.now() - 2 * 3600000 };
       empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' }, e2: { id: 'e2', nombre: 'veronica', codigo: '222' }, e3: { id: 'e3', nombre: 'Luis', codigo: '333' }, e4: { id: 'e4', nombre: 'Pedro', codigo: '444' }, e5: { id: 'e5', nombre: 'Yami', codigo: '555' } };
       isAdmin = true;
@@ -37,7 +38,8 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
     assert.equal(r.cnt, '5 · 🟢 2 en línea');
     assert.match(r.filas[0], /Martín <b>.*martin@tt\.com.*En línea.*La está usando: Luis/, 'los que están en línea van primero');
     assert.match(r.filas[3], /Ana.*Última vez hace 3 días.*Avisos activos.*Autorizado a traslados/);
-    assert.match(r.filas[4], /Viejo.*Sin conexión/);
+    assert.match(r.filas[4], /Viejo.*Sin conexión.*Ve todas las pestañas.*🧭 Pestañas/);
+    assert.match(r.filas[3], /Ana.*Ve 2 de \d+ pestañas/, 'muestra qué ve cada usuario');
     assert.match(r.filas[2], /Yami Trellini.*Última vez hace 2 h.*Autorizado a traslados/, 'sin último ingreso usa la última señal de en línea; reconoce el nombre corto');
     assert.match(r.filas[1], /Verónica.*En línea.*Autorizado a traslados/);
     assert.ok(r.html.includes('Martín &lt;b&gt;'), 'escapa los nombres');

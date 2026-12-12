@@ -109,3 +109,50 @@ test('El menú por grupos se arma apenas aparece la app, antes de esperar los da
   assert.ok(mostrar > 0 && menu > mostrar && datos > 0, 'están las tres partes');
   assert.ok(menu < datos, 'iniciarMenu() va antes de cargar el perfil y los datos');
 });
+
+test('Menú: el admin elige qué pestañas ve cada usuario (y eso manda sobre la configuración del aparato)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'menu.js') });
+    const r = await page.evaluate(async () => {
+      const grupos = () => [...document.querySelectorAll('#grupoBar [data-g]')].map(b => b.dataset.g);
+      localStorage.setItem('ss_menu_tabs', JSON.stringify(['scanner', 'stock']));
+      let perm = ['ventas', 'planilla', 'mensajes'];
+      isAdmin = false;
+      Menu.iniciar({ isAdmin: () => isAdmin, toast: () => {}, permisosUsuario: () => perm });
+      const out = { usuario: grupos(), pagina: document.querySelector('.tab.active').dataset.tab };
+      perm = null; Menu.asegurar(); out.sinUsuario = grupos(); // sin nada elegido para el usuario: la del aparato
+      out.resumenTodo = Menu.resumen(null); out.resumen3 = Menu.resumen(['ventas', 'planilla', 'mensajes']);
+      // Elegir pestañas de un usuario: solo con PIN
+      let guardado = 'nada';
+      Menu.configurarUsuario('Vero', ['ventas'], ids => { guardado = ids; });
+      out.sinPin = !document.querySelector('#menuModal.show');
+      isAdmin = true;
+      Menu.configurarUsuario('Vero', ['ventas'], ids => { guardado = ids; });
+      const m = document.getElementById('menuModal');
+      out.titulo = m.querySelector('h2').textContent;
+      out.marcadas = [...m.querySelectorAll('[data-tid]:checked')].map(c => c.dataset.tid);
+      out.sinAdmin = ![...m.querySelectorAll('[data-tid]')].some(c => ['empleados', 'alertas', 'auditoria', 'meli', 'deposito'].includes(c.dataset.tid));
+      m.querySelector('[data-tid="mensajes"]').checked = true;
+      await m.querySelector('#menuOk').onclick();
+      out.guardado = guardado;
+      Menu.configurarUsuario('Vero', ['ventas'], ids => { guardado = ids; });
+      m.querySelector('#menuTodas').click(); await m.querySelector('#menuOk').onclick();
+      out.todas = guardado;
+      localStorage.removeItem('ss_menu_tabs');
+      return out;
+    });
+    assert.deepEqual(r.usuario, ['ventas', 'comunicacion'], 'manda lo elegido para el usuario');
+    assert.equal(r.pagina, 'ventas', 'si estaba en una pestaña que no puede ver, pasa a la primera que sí');
+    assert.deepEqual(r.sinUsuario, ['deposito'], 'sin nada elegido para el usuario queda la del aparato');
+    assert.equal(r.resumenTodo, 'Ve todas las pestañas');
+    assert.match(r.resumen3, /^Ve 3 de \d+ pestañas$/);
+    assert.ok(r.sinPin, 'sin PIN no se puede cambiar');
+    assert.equal(r.titulo, '🧭 Qué ve Vero');
+    assert.deepEqual(r.marcadas, ['ventas']);
+    assert.ok(r.sinAdmin, 'las pestañas de admin no se reparten');
+    assert.deepEqual(r.guardado, ['ventas', 'mensajes']);
+    assert.equal(r.todas, null, 'con todas marcadas se guarda "ve todo"');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

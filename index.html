@@ -21,7 +21,7 @@
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
-  <script src="menu.js?v=8" defer></script>
+  <script src="menu.js?v=9" defer></script>
   <script src="mensajes.js?v=2" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
@@ -1531,7 +1531,7 @@
     <div id="profCompBox" style="display:none;border-top:1px solid var(--border);padding-top:10px;">
       <button class="btn btn-ghost btn-sm" onclick="closeProfile();Operador.setCompartido(true)" style="width:100%;justify-content:center;">👥 Usar este aparato entre varias personas</button>
       <div style="font-size:.7rem;color:var(--muted);margin-top:4px;">Una sola cuenta; cada persona se identifica con su llave o con un botón.</div>
-      <button class="btn btn-ghost btn-sm" onclick="closeProfile();Menu.configurar()" style="width:100%;justify-content:center;margin-top:8px;">🧭 Qué pestañas ve este aparato</button>
+
     </div>
     <div style="display:flex;gap:8px;">
       <button class="btn btn-primary btn-sm" onclick="saveProfile()" style="flex:1;justify-content:center;">Guardar</button>
@@ -1620,7 +1620,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121111';
+const APP_BUILD = '2026121112';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2193,7 +2193,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         iniciarMenu(); // el menú por grupos se arma ya, antes de cargar los datos (si no, se ve un instante el menú viejo)
         updateDisplayName();
         await fbLoadProfile();
-        await fbLoad();fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();
+        await fbLoad();fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();fbListenPermisos();
         // Auto-sync catalog every 30 minutes
         autoSyncCatalog();
         startPresence();
@@ -4637,10 +4637,13 @@ function renderUsuariosApp(recargar){
       u.operador?`👥 La está usando: ${escHtml(u.operador)}`:'',
       autorizados.has(u.uid)?'🔑 Autorizado a traslados':'',
     ].filter(Boolean).join(' · ');
+    const pest=window.Menu?window.Menu.resumen(permisosDB[u.uid]):'';
     return`<div class="sec-row"><div style="flex:1;min-width:0;">
       <div class="sec-name">👤 ${escHtml(u.nombre||'(sin nombre)')}${yo?' <span style="font-size:.7rem;color:var(--muted);">(vos)</span>':''}</div>
       <div class="sec-meta">${escHtml(u.email||'')}${u.email?' · ':''}${estado}</div>
-      ${extras?`<div class="sec-meta">${extras}</div>`:''}</div></div>`;
+      ${extras?`<div class="sec-meta">${extras}</div>`:''}
+      <div class="sec-meta">🧭 ${pest}</div></div>
+      <button class="btn btn-ghost btn-sm" onclick="usrPestanas('${u.uid}')" title="Elegir qué pestañas ve">🧭 Pestañas</button></div>`;
   }).join('');
 }
 
@@ -7803,7 +7806,7 @@ function iniciarMensajes(){
     tono:()=>playMsgTono(),vibrar:(...a)=>vibrateDevice(...a),notificarPush:chatId=>msgNotificarPush(chatId)});
 }
 function iniciarMenu(){
-  if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a)});
+  if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a),permisosUsuario:()=>currentUser?(permisosDB[currentUser.uid]||null):null});
 }
 function iniciarOperador(){
   if(!window.Operador)return;
@@ -7879,6 +7882,30 @@ async function vlHashPin(pin){
   catch(e){let h=0;for(const c of txt)h=(h*31+c.charCodeAt(0))|0;return 'h'+h;}
 }
 let unsubVentasCfg=null, _vlAtrasadasHecho=false;
+// Pestañas que ve cada usuario (las elige el admin en Usuarios). config/permisos = {porUid:{uid:[pestañas]}}; sin entrada = ve todo.
+let permisosDB={},unsubPermisos=null;
+function fbListenPermisos(){
+  if(unsubPermisos)unsubPermisos();
+  try{
+    const{db,doc,onSnapshot}=fb();
+    unsubPermisos=onSnapshot(doc(db,'config','permisos'),s=>{
+      permisosDB=(s.exists()&&s.data().porUid)||{};
+      if(window.Menu)window.Menu.asegurar();
+      if(document.getElementById('page-empleados')?.classList.contains('active'))renderUsuariosApp();
+    },e=>console.error('permisos',e));
+  }catch(e){console.error(e);}
+}
+window.usrPestanas=function(uid){
+  if(!isAdmin||!window.Menu)return;
+  const u=(usrPerfiles||[]).find(x=>x.uid===uid);if(!u)return;
+  window.Menu.configurarUsuario(escHtml(u.nombre||u.email||'este usuario'),permisosDB[uid]||null,async ids=>{
+    try{
+      const{db,doc,setDoc,deleteField}=fb();
+      await setDoc(doc(db,'config','permisos'),{porUid:{[uid]:ids===null?deleteField():ids}},{merge:true});
+      showToast(`🧭 Guardado: ${u.nombre||'el usuario'} ${ids===null?'ve todas las pestañas':`ve ${ids.length} pestañas`}`,'ok');
+    }catch(e){console.error(e);showToast('No se pudo guardar','err');}
+  });
+};
 function fbListenVentasConfig(){
   if(unsubVentasCfg)unsubVentasCfg();
   try{

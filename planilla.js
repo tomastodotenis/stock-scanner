@@ -168,7 +168,7 @@
       let conservadas=0;
       out.forEach(r=>{
         const prev=(previas[clavePl(r)]||[]).shift();
-        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.foto&&prev.itemId===r.itemId&&prev.variationId===r.variationId){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}r._conservada=true;idsUsados.add(r.id);conservadas++;}
+        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.itemId===r.itemId&&prev.variationId===r.variationId){if(prev.foto){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}else if(prev.fotoSin){r.foto='';r.fotoSin=true;}}r._conservada=true;idsUsados.add(r.id);conservadas++;}
       });
       let nid=0;
       out.forEach(r=>{
@@ -229,10 +229,13 @@
   
   // Foto de cada venta (la de la variante vendida, si la tiene): se pide al Worker de a 40 publicaciones, en segundo plano.
   // Se guarda en la fila (foto chica y grande) para que los demás aparatos no tengan que volver a pedirla.
-  let _planFotosN=0,_planFotosAuto=false;
+  let _planFotosN=0,_planFotosAuto=false,_planFotosReint=0;
   async function planillaCargarFotos(){
     const mi=++_planFotosN;
-    const filas=planillaData.concat(listasData).filter(r=>r.itemId&&r.foto===undefined);
+    // Se piden las que no tienen foto todavía. Las que quedaron vacías por un error de MeLi (antes se guardaban igual
+    // que "sin foto") se vuelven a pedir; solo no se repiten las que MeLi confirmó que no tienen foto (fotoSin).
+    const falta=r=>r.itemId&&(r.foto===undefined||(r.foto===''&&!r.fotoSin));
+    const filas=planillaData.concat(listasData).filter(falta);
     const ids=[...new Set(filas.map(r=>r.itemId))];
     if(!ids.length)return;
     const tandas=[];for(let i=0;i<ids.length;i+=40)tandas.push(ids.slice(i,i+40));
@@ -240,20 +243,28 @@
     const worker=async()=>{
       while(tandas.length&&_planFotosN===mi){
         const t=tandas.shift();
-        try{const rr=await fetch(`${D.workerUrl}/items/fotos?ids=${t.join(',')}`);const dd=await rr.json();Object.assign(info,dd.fotos||{});t.forEach(id=>{if(!info[id])info[id]=null;});}
+        // Las que no vuelven (MeLi falló en esa consulta) quedan sin tocar y se reintentan más tarde
+        try{const rr=await fetch(`${D.workerUrl}/items/fotos?ids=${t.join(',')}`);const dd=await rr.json();Object.assign(info,dd.fotos||{});}
         catch(e){console.error('fotos',e);}
       }
     };
     await Promise.all([worker(),worker()]);
     if(_planFotosN!==mi)return;
     let cambios=false;
+    let faltan=0;
     planillaData.concat(listasData).forEach(r=>{
-      if(!r.itemId||r.foto!==undefined||!(r.itemId in info))return;
+      if(!falta(r))return;
+      if(!(r.itemId in info)||!info[r.itemId]){faltan++;return;}
       const it=info[r.itemId];
-      const v=it&&r.variationId&&it.variantes?it.variantes[r.variationId]:null;
-      r.foto=(v&&v.foto)||(it&&it.foto)||'';r.fotoGrande=(v&&v.grande)||(it&&it.grande)||r.foto;cambios=true;
+      const v=r.variationId&&it.variantes?it.variantes[r.variationId]:null;
+      r.foto=(v&&v.foto)||it.foto||'';r.fotoGrande=(v&&v.grande)||it.grande||r.foto;
+      if(!r.foto)r.fotoSin=true; else delete r.fotoSin;
+      cambios=true;
     });
     if(cambios){API.render();API.guardar();}
+    // Si MeLi no devolvió algunas, se reintenta sola un par de veces (a los 20 s y al minuto)
+    if(faltan&&_planFotosReint<2){const espera=_planFotosReint?60000:20000;_planFotosReint++;setTimeout(()=>{if(_planFotosN===mi)planillaCargarFotos();},espera);}
+    else if(!faltan)_planFotosReint=0;
   }
   function planillaFotoHTML(r){
     if(!r.foto)return`<div class="pl-foto pl-foto-vacia" title="${r.itemId?'Sin foto':'Sin foto (venta cargada desde Excel)'}">📦</div>`;
@@ -420,7 +431,7 @@
     if(!hasData)return;
     planillaEstiloFotos();
     // Ventas traídas antes de que existieran las fotos: se completan solas una vez por sesión
-    if(!_planFotosAuto&&planillaData.concat(listasData).some(r=>r.itemId&&r.foto===undefined)){_planFotosAuto=true;setTimeout(planillaCargarFotos,1500);}
+    if(!_planFotosAuto&&planillaData.concat(listasData).some(r=>r.itemId&&(r.foto===undefined||(r.foto===''&&!r.fotoSin)))){_planFotosAuto=true;setTimeout(planillaCargarFotos,1500);}
   
     if(!diaElegido){ // la primera vez abre en "Para hoy" si hay algo para hoy
       diaElegido=true;

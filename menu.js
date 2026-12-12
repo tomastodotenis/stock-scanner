@@ -1,5 +1,6 @@
 // Menú por grupos: en vez de 17 pestañas sueltas, 5 grupos arriba y, al tocar uno, sus pestañas.
-// El admin (con PIN) ve todo. En cada aparato el admin elige qué pestañas se ven (los grupos sin pestañas habilitadas no aparecen).
+// El admin (con PIN) ve todo. Desde Usuarios, el admin elige qué pestañas ve cada usuario (los grupos sin pestañas habilitadas no aparecen).
+// Si un usuario no tiene nada elegido, se usa la configuración vieja de este aparato (si la hay) y si no, ve todo.
 // Módulo aislado: no cambia las pestañas ni las pantallas, solo cuáles se ven. Lo que necesita se lo pasa index.html.
 (function () {
   'use strict';
@@ -17,8 +18,11 @@
   const ultima = {};
 
   const leer = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : null; } catch (e) { return null; } };
-  // Pestañas habilitadas en este aparato (null = todas). Si solo hay la configuración vieja por grupos, se traduce a sus pestañas.
+  // Pestañas habilitadas (null = todas): primero las del usuario (las elige el admin en Usuarios); si no tiene, las de este
+  // aparato (configuración vieja). Si solo hay la configuración más vieja por grupos, se traduce a sus pestañas.
   function permitidas() {
+    const u = H && H.permisosUsuario ? H.permisosUsuario() : null;
+    if (Array.isArray(u) && u.length) return u;
     const t = leer(KT); if (t) return t;
     const g = leer(K); if (g) return GRUPOS.filter(x => g.includes(x.id)).flatMap(x => x.tabs);
     return null;
@@ -107,30 +111,58 @@
     aplicar();
   }
 
-  // ── Configuración por aparato (solo admin) ──
+  // ── Configuración de pestañas (solo admin): por usuario (desde Usuarios) o, la forma vieja, por aparato ──
   function nombreTab(t) { const el = document.querySelector('.tab[data-tab="' + t + '"]'); return el ? el.textContent.replace(/\s*\(\d+\)\s*$/, '').trim() : t; }
+  // Pestañas que se pueden habilitar o no (las de admin quedan siempre fuera: solo con PIN)
+  function elegibles() { return GRUPOS.filter(g => g.id !== 'admin').flatMap(g => g.tabs.filter(t => !SOLO_ADMIN.includes(t) && grupoDe(t) === g)); }
+  function configurarUsuario(nombre, actuales, guardar) {
+    if (!H || !H.isAdmin()) return;
+    abrirModal({
+      titulo: `🧭 Qué ve ${nombre}`,
+      texto: `Marcá las pestañas que ve <b>${nombre}</b> en cualquier aparato donde entre con su cuenta. Si un grupo queda sin ninguna, no aparece. Lo de Administración solo se ve con el PIN de admin.`,
+      perm: Array.isArray(actuales) && actuales.length ? actuales : null,
+      ok: async ids => { await guardar(ids.length === elegibles().length ? null : ids); },
+    });
+  }
   function configurar() {
     if (!H || !H.isAdmin()) return;
+    abrirModal({
+      titulo: '🧭 Qué ve este aparato',
+      texto: 'Marcá las pestañas que van a ver las personas que usen este aparato. Si un grupo queda sin ninguna, no aparece. Vos, con tu PIN de admin, siempre ves todo.',
+      perm: (() => { const t = leer(KT); if (t) return t; const g = leer(K); return g ? GRUPOS.filter(x => g.includes(x.id)).flatMap(x => x.tabs) : null; })(),
+      ok: async (ids, todas) => {
+        try {
+          localStorage.removeItem(K);
+          if (todas) localStorage.removeItem(KT); else localStorage.setItem(KT, JSON.stringify(ids));
+        } catch (e) {}
+        asegurar(); H.toast('Guardado: así se ve este aparato para los demás', 'ok');
+      },
+    });
+  }
+  function abrirModal(o) {
     if (!modal) { modal = document.createElement('div'); modal.className = 'profile-modal'; modal.id = 'menuModal'; document.body.appendChild(modal); }
-    const perm = permitidas();
+    const perm = o.perm;
     const grupos = GRUPOS.filter(g => g.id !== 'admin').map(g => ({ g, tabs: g.tabs.filter(t => !SOLO_ADMIN.includes(t) && grupoDe(t) === g) })).filter(x => x.tabs.length);
-    modal.innerHTML = `<div class="profile-card" style="max-height:88vh;overflow-y:auto;"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">🧭 Qué ve este aparato</h2>
-      <div style="font-size:.76rem;color:var(--muted);">Marcá las pestañas que van a ver las personas que usen este aparato. Si un grupo queda sin ninguna, no aparece. Vos, con tu PIN de admin, siempre ves todo.</div>
+    modal.innerHTML = `<div class="profile-card" style="max-height:88vh;overflow-y:auto;"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">${o.titulo}</h2>
+      <div style="font-size:.76rem;color:var(--muted);">${o.texto}</div>
+      <div style="display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" id="menuTodas" style="flex:1;justify-content:center;">Marcar todas</button><button class="btn btn-ghost btn-sm" id="menuNinguna" style="flex:1;justify-content:center;">Desmarcar todas</button></div>
       ${grupos.map(({ g, tabs }) => `<div style="padding:4px 0;"><div style="font-weight:700;font-size:.9rem;margin-bottom:2px;">${g.nom}</div>
         ${tabs.map(t => `<label style="display:flex;gap:10px;align-items:center;font-size:.92rem;padding:5px 0 5px 14px;"><input type="checkbox" data-tid="${t}" ${!perm || perm.includes(t) ? 'checked' : ''} style="width:20px;height:20px;"> ${nombreTab(t)}${compartida(t) ? ` <span style="font-size:.72rem;color:var(--muted);">(también en ${GRUPOS.filter(x => x.tabs.includes(t) && x !== g).map(x => x.nom.replace(/^\S+\s/, '')).join(', ')})</span>` : ''}</label>`).join('')}</div>`).join('')}
       <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" id="menuOk" style="flex:1;justify-content:center;">Guardar</button><button class="btn btn-ghost btn-sm" id="menuNo" style="flex:1;justify-content:center;">Cancelar</button></div></div>`;
     modal.querySelector('#menuNo').onclick = () => modal.classList.remove('show');
-    modal.querySelector('#menuOk').onclick = () => {
+    modal.querySelector('#menuTodas').onclick = () => modal.querySelectorAll('[data-tid]').forEach(c => { c.checked = true; });
+    modal.querySelector('#menuNinguna').onclick = () => modal.querySelectorAll('[data-tid]').forEach(c => { c.checked = false; });
+    modal.querySelector('#menuOk').onclick = async () => {
       const cajas = [...modal.querySelectorAll('[data-tid]')], ids = cajas.filter(c => c.checked).map(c => c.dataset.tid);
       if (!ids.length) { H.toast('Marcá al menos una pestaña', 'err'); return; }
-      try {
-        localStorage.removeItem(K);
-        if (ids.length === cajas.length) localStorage.removeItem(KT); else localStorage.setItem(KT, JSON.stringify(ids));
-      } catch (e) {}
-      modal.classList.remove('show'); asegurar(); H.toast('Guardado: así se ve este aparato para los demás', 'ok');
+      modal.classList.remove('show');
+      await o.ok(ids, ids.length === cajas.length);
     };
     modal.classList.add('show');
   }
 
-  window.Menu = { iniciar(h) { H = h; asegurar(); }, aplicar, asegurar, alCambiarTab, puede, configurar, _test: { GRUPOS, permitidas } };
+  // Resumen para la lista de Usuarios: "todo" o "6 de 14"
+  function resumen(perm) { const e = elegibles(); const p = Array.isArray(perm) && perm.length ? perm.filter(t => e.includes(t)) : null; return !p || p.length === e.length ? 'Ve todas las pestañas' : `Ve ${p.length} de ${e.length} pestañas`; }
+
+  window.Menu = { iniciar(h) { H = h; asegurar(); }, aplicar, asegurar, alCambiarTab, puede, configurar, configurarUsuario, resumen, _test: { GRUPOS, permitidas, elegibles } };
 })();
