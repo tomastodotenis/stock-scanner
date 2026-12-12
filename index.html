@@ -1620,7 +1620,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121109';
+const APP_BUILD = '2026121110';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -4554,14 +4554,20 @@ function renderEmpleados(){
   const keys=Object.keys(empleados);if(c)c.textContent=keys.length;
   if(!keys.length){l.innerHTML='<div class="empty"><div class="icon">👤</div><p>Sin autorizados.</p></div>';return;}
   const now=Date.now();
+  if(!usrPerfiles&&document.getElementById('page-empleados')?.classList.contains('active'))usrCargar(); // para saber qué autorizado tiene cuenta en la app
+  // Un autorizado a traslados es una persona con código de barras, no una cuenta. El estado se toma de la cuenta de la app
+  // con el mismo nombre (sin importar mayúsculas ni acentos) o del aparato compartido donde está elegida como "quién usa la app".
   l.innerHTML=Object.values(empleados).sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(e=>{
-    const ls=presenceByName[e.nombre];
-    const online=!!ls&&(now-ls)<PRESENCE_STALE_MS;
-    const dotColor=online?'#22c55e':'#ef4444';
-    const label=online?'En línea':'Sin conexión';
+    const n=usrNorm(e.nombre);
+    const cuentas=(usrPerfiles||[]).filter(u=>usrNorm(u.nombre)===n||usrNorm(u.operador)===n);
+    const onCuenta=cuentas.find(u=>{const ls=presenceByUid[u.uid];return !!ls&&(now-ls)<PRESENCE_STALE_MS;});
+    let estado;
+    if(onCuenta)estado=`<span style="color:#22c55e;">🟢 En línea</span>${usrNorm(onCuenta.nombre)!==n?` <span style="color:var(--muted);">(en el aparato de ${escHtml(onCuenta.nombre||'')})</span>`:''}`;
+    else if(cuentas.length)estado='<span style="color:var(--muted);">⚪ Sin conexión</span>';
+    else estado='<span style="color:var(--muted);">Sin cuenta propia en la app</span>';
     return `
     <div class="sec-row">
-      <div style="flex:1;"><div class="sec-name">👤 ${e.nombre} <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${dotColor};margin-left:6px;vertical-align:middle;" title="${label}"></span></div><div class="sec-meta">${e.codigo} · <span style="color:${dotColor};">${label}</span></div></div>
+      <div style="flex:1;"><div class="sec-name">👤 ${escHtml(e.nombre)}</div><div class="sec-meta">${escHtml(e.codigo)} · ${estado}</div></div>
       <button class="btn btn-ghost btn-sm" onclick="editarEmpleado('${e.id}')">✏️</button>
       <button class="btn btn-danger btn-sm" onclick="eliminarEmpleado('${e.id}')">🗑</button>
     </div>`;
@@ -4570,6 +4576,7 @@ function renderEmpleados(){
 
 // ── USUARIOS DE LA APP (cuentas que entraron, con su estado) ──
 let usrPerfiles=null,usrCargando=false,usrCargadoAt=0;
+const usrNorm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
 window.usrVista=function(v){
   const app=v!=='traslados';
   document.getElementById('usrApp').style.display=app?'flex':'none';
@@ -4582,7 +4589,7 @@ async function usrCargar(){
   if(usrCargando)return;usrCargando=true;
   try{const{db,collection,getDocs}=fb();const sn=await getDocs(collection(db,'perfiles'));usrPerfiles=sn.docs.map(d=>({uid:d.id,...d.data()}));usrCargadoAt=Date.now();}
   catch(e){console.error('usuarios',e);if(!usrPerfiles)usrPerfiles=[];}
-  usrCargando=false;renderUsuariosApp();
+  usrCargando=false;renderUsuariosApp();renderEmpleados();
 }
 function usrHace(iso){
   const t=new Date(iso).getTime();if(!t)return '';
@@ -4598,7 +4605,7 @@ function renderUsuariosApp(recargar){
   if(recargar||!usrPerfiles||Date.now()-usrCargadoAt>60000){if(!usrPerfiles){l.innerHTML='<div class="empty"><div class="icon">⏳</div><p>Cargando usuarios…</p></div>';}usrCargar();if(!usrPerfiles)return;}
   const now=Date.now();
   const enLinea=u=>{const ls=presenceByUid[u.uid];return !!ls&&(now-ls)<PRESENCE_STALE_MS;};
-  const autorizados=new Set(Object.values(empleados).map(e=>String(e.nombre||'').trim().toLowerCase()));
+  const autorizados=new Set(Object.values(empleados).map(e=>usrNorm(e.nombre)));
   const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||String(b.ultimoIngreso||'').localeCompare(String(a.ultimoIngreso||''))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
   const on=lista.filter(enLinea).length;
   if(c)c.textContent=`${lista.length}${on?` · 🟢 ${on} en línea`:''}`;
@@ -4610,7 +4617,7 @@ function renderUsuariosApp(recargar){
     const extras=[
       (u.pushTokens||[]).length?'🔔 Avisos activos':'',
       u.operador?`👥 La está usando: ${escHtml(u.operador)}`:'',
-      autorizados.has(String(u.nombre||'').trim().toLowerCase())?'🔑 Autorizado a traslados':'',
+      autorizados.has(usrNorm(u.nombre))?'🔑 Autorizado a traslados':'',
     ].filter(Boolean).join(' · ');
     return`<div class="sec-row"><div style="flex:1;min-width:0;">
       <div class="sec-name">👤 ${escHtml(u.nombre||'(sin nombre)')}${yo?' <span style="font-size:.7rem;color:var(--muted);">(vos)</span>':''}</div>

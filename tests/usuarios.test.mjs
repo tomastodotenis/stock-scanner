@@ -11,9 +11,10 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
         { id: 'U1', data: () => ({ nombre: 'Ana', email: 'ana@tt.com', ultimoIngreso: hace(3 * 24 * 60), pushTokens: ['t'] }) },
         { id: 'U2', data: () => ({ nombre: 'Martín <b>', email: 'martin@tt.com', ultimoIngreso: hace(5), operador: 'Luis' }) },
         { id: 'U3', data: () => ({ nombre: 'Viejo', email: 'v@tt.com' }) },
+        { id: 'U4', data: () => ({ nombre: 'Verónica', email: 'vero@tt.com' }) },
       ] }) };
-      presenceByUid = { U2: Date.now() };
-      empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' } };
+      presenceByUid = { U2: Date.now(), U4: Date.now() };
+      empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' }, e2: { id: 'e2', nombre: 'veronica', codigo: '222' }, e3: { id: 'e3', nombre: 'Luis', codigo: '333' }, e4: { id: 'e4', nombre: 'Pedro', codigo: '444' } };
       isAdmin = true;
       document.getElementById('tabEmpleados').style.display = 'flex';
       const tab = document.getElementById('tabEmpleados').textContent;
@@ -26,20 +27,24 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
       usrVista('traslados');
       const visibleTras = getComputedStyle(document.getElementById('usrTraslados')).display !== 'none';
       const ocultoApp = getComputedStyle(document.getElementById('usrApp')).display === 'none';
-      const autorizados = [...document.querySelectorAll('#empList .sec-name')].map(x => x.textContent.trim());
+      const autorizados = [...document.querySelectorAll('#empList .sec-row')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
       const titulo = document.querySelector('#usrTraslados .slabel').textContent;
       return { tab, filas, html, cnt, visibleApp, visibleTras, ocultoApp, autorizados, titulo };
     });
     assert.equal(r.tab, '👤 Usuarios');
     assert.equal(r.visibleApp, true, 'arranca en Usuarios de la app');
-    assert.equal(r.cnt, '3 · 🟢 1 en línea');
+    assert.equal(r.cnt, '4 · 🟢 2 en línea');
     assert.match(r.filas[0], /Martín <b>.*martin@tt\.com.*En línea.*La está usando: Luis/, 'los que están en línea van primero');
-    assert.match(r.filas[1], /Ana.*Último ingreso hace 3 días.*Avisos activos.*Autorizado a traslados/);
-    assert.match(r.filas[2], /Viejo.*Sin conexión/);
+    assert.match(r.filas[2], /Ana.*Último ingreso hace 3 días.*Avisos activos.*Autorizado a traslados/);
+    assert.match(r.filas[3], /Viejo.*Sin conexión/);
+    assert.match(r.filas[1], /Verónica.*En línea.*Autorizado a traslados/);
     assert.ok(r.html.includes('Martín &lt;b&gt;'), 'escapa los nombres');
     assert.ok(r.visibleTras && r.ocultoApp);
     assert.equal(r.titulo, 'Autorizados a traslados');
-    assert.match(r.autorizados[0], /Ana/);
+    assert.match(r.autorizados[0], /Ana.*111.*Sin conexión/);
+    assert.match(r.autorizados[1], /Luis.*333.*En línea.*en el aparato de Martín/, 'en un aparato compartido cuenta quién la está usando');
+    assert.match(r.autorizados[2], /Pedro.*Sin cuenta propia/, 'sin cuenta no aparece como desconectado');
+    assert.match(r.autorizados[3], /veronica.*222.*En línea/, 'mismo estado que en Usuarios de la app, aunque cambien acentos o mayúsculas');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
