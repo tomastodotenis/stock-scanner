@@ -1620,7 +1620,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121110';
+const APP_BUILD = '2026121111';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -4559,11 +4559,11 @@ function renderEmpleados(){
   // con el mismo nombre (sin importar mayúsculas ni acentos) o del aparato compartido donde está elegida como "quién usa la app".
   l.innerHTML=Object.values(empleados).sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(e=>{
     const n=usrNorm(e.nombre);
-    const cuentas=(usrPerfiles||[]).filter(u=>usrNorm(u.nombre)===n||usrNorm(u.operador)===n);
+    const cuentas=usrCuentasDe(e.nombre);
     const onCuenta=cuentas.find(u=>{const ls=presenceByUid[u.uid];return !!ls&&(now-ls)<PRESENCE_STALE_MS;});
     let estado;
-    if(onCuenta)estado=`<span style="color:#22c55e;">🟢 En línea</span>${usrNorm(onCuenta.nombre)!==n?` <span style="color:var(--muted);">(en el aparato de ${escHtml(onCuenta.nombre||'')})</span>`:''}`;
-    else if(cuentas.length)estado='<span style="color:var(--muted);">⚪ Sin conexión</span>';
+    if(onCuenta)estado=`<span style="color:#22c55e;">🟢 En línea</span>${usrNorm(onCuenta.nombre)!==n?` <span style="color:var(--muted);">(${usrNorm(onCuenta.operador)===n&&usrNorm(onCuenta.nombre)!==n?'en el aparato de ':'cuenta: '}${escHtml(onCuenta.nombre||'')})</span>`:''}`;
+    else if(cuentas.length){const uv=usrUltimaVez(cuentas[0]);estado=`<span style="color:var(--muted);">⚪ ${uv?'Última vez '+usrHace(uv):'Sin conexión'}${usrNorm(cuentas[0].nombre)!==n?` · cuenta: ${escHtml(cuentas[0].nombre||'')}`:''}</span>`;}
     else estado='<span style="color:var(--muted);">Sin cuenta propia en la app</span>';
     return `
     <div class="sec-row">
@@ -4577,6 +4577,23 @@ function renderEmpleados(){
 // ── USUARIOS DE LA APP (cuentas que entraron, con su estado) ──
 let usrPerfiles=null,usrCargando=false,usrCargadoAt=0;
 const usrNorm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+// Cuenta(s) de la app que corresponden a un autorizado a traslados. Primero por nombre igual (sin mayúsculas ni acentos)
+// o por el aparato compartido donde está elegido; si no, por nombre abreviado ("Vero" → "Verónica", "Yami" → "Yami Trellini"),
+// solo si hay una única cuenta que coincide.
+function usrCuentasDe(nombre){
+  const n=usrNorm(nombre),todas=usrPerfiles||[];
+  if(!n)return[];
+  const exactas=todas.filter(u=>usrNorm(u.nombre)===n||usrNorm(u.operador)===n);
+  if(exactas.length||n.length<3)return exactas;
+  const pal=t=>usrNorm(t).split(' ')[0];
+  const pref=todas.filter(u=>{const p=pal(u.nombre);return p&&(p.startsWith(n)||(n.startsWith(p)&&p.length>=3));});
+  return pref.length===1?pref:[];
+}
+// Última vez que se lo vio: el último ingreso guardado o la última señal de "en línea" (lo que sea más nuevo)
+function usrUltimaVez(u){
+  const a=new Date(u.ultimoIngreso||0).getTime()||0,b=presenceByUid[u.uid]||0;
+  const t=Math.max(a,b);return t?new Date(t).toISOString():'';
+}
 window.usrVista=function(v){
   const app=v!=='traslados';
   document.getElementById('usrApp').style.display=app?'flex':'none';
@@ -4605,19 +4622,20 @@ function renderUsuariosApp(recargar){
   if(recargar||!usrPerfiles||Date.now()-usrCargadoAt>60000){if(!usrPerfiles){l.innerHTML='<div class="empty"><div class="icon">⏳</div><p>Cargando usuarios…</p></div>';}usrCargar();if(!usrPerfiles)return;}
   const now=Date.now();
   const enLinea=u=>{const ls=presenceByUid[u.uid];return !!ls&&(now-ls)<PRESENCE_STALE_MS;};
-  const autorizados=new Set(Object.values(empleados).map(e=>usrNorm(e.nombre)));
-  const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||String(b.ultimoIngreso||'').localeCompare(String(a.ultimoIngreso||''))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const autorizados=new Set(Object.values(empleados).flatMap(e=>usrCuentasDe(e.nombre).map(u=>u.uid)));
+  const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||usrUltimaVez(b).localeCompare(usrUltimaVez(a))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
   const on=lista.filter(enLinea).length;
   if(c)c.textContent=`${lista.length}${on?` · 🟢 ${on} en línea`:''}`;
   if(!lista.length){l.innerHTML='<div class="empty"><div class="icon">📱</div><p>Todavía no hay usuarios registrados.</p></div>';return;}
   l.innerHTML=lista.map(u=>{
     const ol=enLinea(u);
     const yo=currentUser&&u.uid===currentUser.uid;
-    const estado=ol?'<span style="color:#22c55e;font-weight:700;">🟢 En línea</span>':(u.ultimoIngreso?`⚪ Último ingreso ${usrHace(u.ultimoIngreso)}`:'⚪ Sin conexión');
+    const uv=usrUltimaVez(u);
+    const estado=ol?'<span style="color:#22c55e;font-weight:700;">🟢 En línea</span>':(uv?`⚪ Última vez ${usrHace(uv)}`:'⚪ Sin conexión');
     const extras=[
       (u.pushTokens||[]).length?'🔔 Avisos activos':'',
       u.operador?`👥 La está usando: ${escHtml(u.operador)}`:'',
-      autorizados.has(usrNorm(u.nombre))?'🔑 Autorizado a traslados':'',
+      autorizados.has(u.uid)?'🔑 Autorizado a traslados':'',
     ].filter(Boolean).join(' · ');
     return`<div class="sec-row"><div style="flex:1;min-width:0;">
       <div class="sec-name">👤 ${escHtml(u.nombre||'(sin nombre)')}${yo?' <span style="font-size:.7rem;color:var(--muted);">(vos)</span>':''}</div>

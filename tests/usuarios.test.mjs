@@ -12,9 +12,10 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
         { id: 'U2', data: () => ({ nombre: 'Martín <b>', email: 'martin@tt.com', ultimoIngreso: hace(5), operador: 'Luis' }) },
         { id: 'U3', data: () => ({ nombre: 'Viejo', email: 'v@tt.com' }) },
         { id: 'U4', data: () => ({ nombre: 'Verónica', email: 'vero@tt.com' }) },
+        { id: 'U5', data: () => ({ nombre: 'Yami Trellini', email: 'yami@tt.com' }) },
       ] }) };
-      presenceByUid = { U2: Date.now(), U4: Date.now() };
-      empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' }, e2: { id: 'e2', nombre: 'veronica', codigo: '222' }, e3: { id: 'e3', nombre: 'Luis', codigo: '333' }, e4: { id: 'e4', nombre: 'Pedro', codigo: '444' } };
+      presenceByUid = { U2: Date.now(), U4: Date.now(), U5: Date.now() - 2 * 3600000 };
+      empleados = { e1: { id: 'e1', nombre: 'Ana', codigo: '111' }, e2: { id: 'e2', nombre: 'veronica', codigo: '222' }, e3: { id: 'e3', nombre: 'Luis', codigo: '333' }, e4: { id: 'e4', nombre: 'Pedro', codigo: '444' }, e5: { id: 'e5', nombre: 'Yami', codigo: '555' } };
       isAdmin = true;
       document.getElementById('tabEmpleados').style.display = 'flex';
       const tab = document.getElementById('tabEmpleados').textContent;
@@ -33,17 +34,19 @@ test('Usuarios: "Usuarios de la app" con estado, y "Autorizados a traslados" com
     });
     assert.equal(r.tab, '👤 Usuarios');
     assert.equal(r.visibleApp, true, 'arranca en Usuarios de la app');
-    assert.equal(r.cnt, '4 · 🟢 2 en línea');
+    assert.equal(r.cnt, '5 · 🟢 2 en línea');
     assert.match(r.filas[0], /Martín <b>.*martin@tt\.com.*En línea.*La está usando: Luis/, 'los que están en línea van primero');
-    assert.match(r.filas[2], /Ana.*Último ingreso hace 3 días.*Avisos activos.*Autorizado a traslados/);
-    assert.match(r.filas[3], /Viejo.*Sin conexión/);
+    assert.match(r.filas[3], /Ana.*Última vez hace 3 días.*Avisos activos.*Autorizado a traslados/);
+    assert.match(r.filas[4], /Viejo.*Sin conexión/);
+    assert.match(r.filas[2], /Yami Trellini.*Última vez hace 2 h.*Autorizado a traslados/, 'sin último ingreso usa la última señal de en línea; reconoce el nombre corto');
     assert.match(r.filas[1], /Verónica.*En línea.*Autorizado a traslados/);
     assert.ok(r.html.includes('Martín &lt;b&gt;'), 'escapa los nombres');
     assert.ok(r.visibleTras && r.ocultoApp);
     assert.equal(r.titulo, 'Autorizados a traslados');
-    assert.match(r.autorizados[0], /Ana.*111.*Sin conexión/);
+    assert.match(r.autorizados[0], /Ana.*111.*Última vez hace 3 días/);
     assert.match(r.autorizados[1], /Luis.*333.*En línea.*en el aparato de Martín/, 'en un aparato compartido cuenta quién la está usando');
     assert.match(r.autorizados[2], /Pedro.*Sin cuenta propia/, 'sin cuenta no aparece como desconectado');
+    assert.match(r.autorizados[4], /Yami.*555.*Última vez hace 2 h · cuenta: Yami Trellini/, 'nombre corto: "Yami" es la cuenta "Yami Trellini"');
     assert.match(r.autorizados[3], /veronica.*222.*En línea/, 'mismo estado que en Usuarios de la app, aunque cambien acentos o mayúsculas');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
