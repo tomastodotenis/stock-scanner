@@ -2,23 +2,40 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Todo lo que no es mensajería ni llamadas: igual que antes (cualquier usuario logueado lee y escribe) ──
+    // ── Control de acceso ──
+    // acceso/lista = {emails:[...], admins:[...]} (lo maneja el admin en Usuarios). Solo entran las cuentas de "emails".
+    // Mientras ese documento no exista, entra cualquier cuenta con sesión (como antes), así activarlo no deja a nadie afuera.
+    function lista() { return get(/databases/$(database)/documents/acceso/lista).data; }
+    function hayLista() { return exists(/databases/$(database)/documents/acceso/lista); }
+    function miMail() { return request.auth.token.email.lower(); }
+    function habilitado() {
+      return request.auth != null && (!hayLista() || miMail() in lista().emails);
+    }
+    function esAdmin() {
+      return request.auth != null && (!hayLista() || miMail() in lista().admins);
+    }
+    match /acceso/{docId} {
+      allow read: if request.auth != null;   // cada uno tiene que poder ver si está habilitado
+      allow write: if esAdmin();
+    }
+
+    // ── Todo lo que no es mensajería, llamadas ni acceso: cualquier cuenta habilitada lee y escribe ──
     match /{col}/{document=**} {
-      allow read, write: if request.auth != null && col != 'chats' && col != 'llamadas';
+      allow read, write: if habilitado() && col != 'chats' && col != 'llamadas' && col != 'acceso';
     }
 
     // ── Mensajería interna ──
     // Chat 1 a 1: el id son los dos uid ordenados y unidos con "_"  →  solo esos dos pueden leerlo o escribirlo.
     // Canal general: el id es "todos"  →  lo ve cualquier usuario logueado.
     function esParticipante(chatId) {
-      return request.auth != null
+      return habilitado()
         && (chatId == 'todos' || request.auth.uid in chatId.split('_'));
     }
 
     match /chats/{chatId} {
       allow get: if esParticipante(chatId);
       // la lista de "mis chats" (consulta por miembros)
-      allow list: if request.auth != null && request.auth.uid in resource.data.miembros;
+      allow list: if habilitado() && request.auth.uid in resource.data.miembros;
       allow create, update: if esParticipante(chatId)
         && (chatId == 'todos' || request.resource.data.miembros.hasOnly(chatId.split('_')));
       allow delete: if false;
@@ -38,16 +55,16 @@ service cloud.firestore {
     // Nadie puede crear una llamada a nombre de otra persona ni cambiar de quién es.
     function enLlamada(llamadaId) {
       let l = get(/databases/$(database)/documents/llamadas/$(llamadaId)).data;
-      return request.auth != null && (l.de == request.auth.uid || l.para == request.auth.uid);
+      return habilitado() && (l.de == request.auth.uid || l.para == request.auth.uid);
     }
 
     match /llamadas/{llamadaId} {
-      allow create: if request.auth != null
+      allow create: if habilitado()
         && request.resource.data.de == request.auth.uid
         && request.resource.data.para is string;
-      allow get, list: if request.auth != null
+      allow get, list: if habilitado()
         && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid);
-      allow update: if request.auth != null
+      allow update: if habilitado()
         && (resource.data.de == request.auth.uid || resource.data.para == request.auth.uid)
         && request.resource.data.de == resource.data.de
         && request.resource.data.para == resource.data.para;

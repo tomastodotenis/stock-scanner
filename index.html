@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=12" defer></script>
+  <script src="planilla.js?v=13" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
@@ -949,6 +949,7 @@
         <button class="btn btn-ghost btn-sm" id="usrBtnTras" onclick="usrVista('traslados')">🔑 Autorizados a traslados</button>
       </div>
       <div id="usrApp" style="display:flex;flex-direction:column;gap:11px;">
+        <div id="accCard"></div>
         <div style="font-size:.76rem;color:var(--muted);">Todas las cuentas que entraron a la app. 🟢 = la está usando ahora.</div>
         <div class="stbl">
           <div style="padding:8px 13px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);">
@@ -1620,7 +1621,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121112';
+const APP_BUILD = '2026121114';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -2188,6 +2189,9 @@ window.addEventListener('DOMContentLoaded',()=>{
           localStorage.removeItem('ss_displayName');localStorage.removeItem('ss_operador');localStorage.removeItem('ss_compartido');
         }
         localStorage.setItem('ss_lastUid', user.uid);
+        // Control de acceso: si hay lista de cuentas habilitadas y esta no está, no entra
+        const acc=await accesoCargar();
+        if(acc&&!accesoTiene(acc,user.email)){sinAcceso();return;}
         document.getElementById('loginScreen').style.display='none';
         const sh=document.getElementById('appShell');sh.style.display='flex';
         iniciarMenu(); // el menú por grupos se arma ya, antes de cargar los datos (si no, se ve un instante el menú viejo)
@@ -2198,8 +2202,11 @@ window.addEventListener('DOMContentLoaded',()=>{
         autoSyncCatalog();
         startPresence();
         startMensajeria();
+        fbListenAcceso();
       }else{
         currentUser=null;
+        if(unsubAcceso){unsubAcceso();unsubAcceso=null;}
+        if(window._msgSinAcceso){const le=document.getElementById('liErr');le.textContent=window._msgSinAcceso;le.style.display='block';window._msgSinAcceso='';}
         document.getElementById('loginScreen').style.display='flex';
         document.getElementById('appShell').style.display='none';
         stopPresence();
@@ -2216,7 +2223,7 @@ window.doLogin=async function(){
   const e=document.getElementById('liEmail').value.trim();
   const p=document.getElementById('liPass').value;
   const err=document.getElementById('liErr');
-  err.style.display='none';
+  err.style.display='none';err.textContent='Email o contraseña incorrectos';
   try{const{auth,signInWithEmailAndPassword}=fb();await signInWithEmailAndPassword(auth,e,p);}
   catch(ex){err.style.display='block';}
 };
@@ -4574,6 +4581,95 @@ function renderEmpleados(){
   }).join('');
 }
 
+// ── CONTROL DE ACCESO ──
+// acceso/lista = {emails:[...], admins:[...], pinAdmin:hash}. Si no existe, entra cualquier cuenta con sesión (como antes).
+// Lo mismo controlan las reglas de Firestore y el Worker de MeLi (no es solo esconder pantallas).
+let accesoDB,unsubAcceso=null;
+const accesoEmail=()=>String(currentUser&&currentUser.email||'').toLowerCase();
+const accesoNorm=e=>String(e||'').trim().toLowerCase();
+function accesoTiene(a,email){return !a||!Array.isArray(a.emails)||a.emails.map(accesoNorm).includes(accesoNorm(email));}
+function accesoEsAdmin(){const a=accesoDB;if(!a||!Array.isArray(a.admins)||!a.admins.length)return true;return a.admins.map(accesoNorm).includes(accesoEmail());}
+async function accesoCargar(){
+  try{const{db,doc,getDoc}=fb();const d=await getDoc(doc(db,'acceso','lista'));accesoDB=d.exists()?d.data():null;}
+  catch(e){console.error('acceso',e);accesoDB=null;}
+  return accesoDB;
+}
+function sinAcceso(){
+  window._msgSinAcceso=`La cuenta ${currentUser&&currentUser.email||''} todavía no tiene acceso a Tomidoo. Pedile al administrador que la habilite en Usuarios.`;
+  try{const{auth,signOut}=fb();signOut(auth);}catch(e){}
+}
+function fbListenAcceso(){
+  if(unsubAcceso)unsubAcceso();
+  try{
+    const{db,doc,onSnapshot}=fb();
+    unsubAcceso=onSnapshot(doc(db,'acceso','lista'),s=>{
+      accesoDB=s.exists()?s.data():null;
+      if(currentUser&&accesoDB&&!accesoTiene(accesoDB,currentUser.email)){sinAcceso();return;}
+      if(document.getElementById('page-empleados')?.classList.contains('active'))renderUsuariosApp();
+    },e=>console.error('acceso',e));
+  }catch(e){console.error(e);}
+}
+async function accesoGuardar(cambios,okMsg){
+  try{const{db,doc,setDoc}=fb();await setDoc(doc(db,'acceso','lista'),{...cambios,actualizado:new Date().toISOString(),actualizadoPor:accesoEmail()},{merge:true});if(okMsg)showToast(okMsg,'ok');return true;}
+  catch(e){console.error(e);showToast('No se pudo guardar: '+(e.code||e.message||e),'err');return false;}
+}
+window.accesoActivar=async function(){
+  if(!isAdmin)return;
+  const yo=accesoEmail();if(!yo){showToast('Tu cuenta no tiene mail','err');return;}
+  const mails=[...new Set([yo,...(usrPerfiles||[]).map(u=>accesoNorm(u.email)).filter(Boolean)])];
+  if(!confirm(`Se activa el control de acceso.\n\nVan a poder entrar SOLO estas ${mails.length} cuentas:\n${mails.join('\n')}\n\nAdministrador: ${yo}\n\nDespués podés sumar o sacar cuentas desde acá.`))return;
+  await accesoGuardar({emails:mails,admins:[yo]},'🔐 Control de acceso activado');
+};
+window.accesoCambiar=async function(email,dar){
+  if(!isAdmin||!accesoDB)return;
+  const e=accesoNorm(email);if(!e)return;
+  if(!dar&&e===accesoEmail()){showToast('No te podés sacar el acceso a vos mismo','err');return;}
+  const emails=new Set((accesoDB.emails||[]).map(accesoNorm)),admins=new Set((accesoDB.admins||[]).map(accesoNorm));
+  if(dar)emails.add(e);else{if(!confirm(`¿Sacarle el acceso a ${e}? Se le cierra la sesión y no va a poder volver a entrar.`))return;emails.delete(e);admins.delete(e);}
+  await accesoGuardar({emails:[...emails],admins:[...admins]},dar?`✅ ${e} puede entrar`:`⛔ ${e} ya no puede entrar`);
+};
+window.accesoAgregar=async function(){
+  const inp=document.getElementById('accNuevo');const e=accesoNorm(inp&&inp.value);
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){showToast('Escribí un mail válido','err');return;}
+  await accesoCambiar(e,true);if(inp)inp.value='';
+};
+window.accesoAdmin=async function(email,hacer){
+  if(!isAdmin||!accesoDB)return;
+  const e=accesoNorm(email),admins=new Set((accesoDB.admins||[]).map(accesoNorm));
+  if(!hacer&&admins.size<=1){showToast('Tiene que quedar al menos un administrador','err');return;}
+  if(!hacer&&e===accesoEmail()&&!confirm('¿Dejar de ser administrador? Vas a perder el modo admin.'))return;
+  if(hacer)admins.add(e);else admins.delete(e);
+  await accesoGuardar({admins:[...admins]},hacer?`⭐ ${e} ahora es administrador`:`${e} ya no es administrador`);
+};
+window.accesoCambiarPin=async function(){
+  if(!isAdmin)return;
+  const actual=prompt('PIN de admin actual:');if(actual===null)return;
+  if(!(await pinAdminOk(actual))){showToast('El PIN actual no es correcto','err');return;}
+  const nuevo=prompt('PIN nuevo (4 números):');if(nuevo===null)return;
+  if(!/^\d{4}$/.test(nuevo)){showToast('El PIN tiene que ser de 4 números','err');return;}
+  if(nuevo==='1234'||/^(\d)\1{3}$/.test(nuevo)){showToast('Elegí un PIN menos obvio','err');return;}
+  if(prompt('Repetí el PIN nuevo:')!==nuevo){showToast('No coinciden','err');return;}
+  await accesoGuardar({pinAdmin:await hashPinAdmin(nuevo)},'🔐 PIN de admin cambiado');
+};
+function accesoCardHTML(){
+  if(!isAdmin)return'';
+  const a=accesoDB;
+  const pinFabrica=!(a&&a.pinAdmin);
+  const pinBtn=`<button class="btn btn-ghost btn-sm" onclick="accesoCambiarPin()">🔐 Cambiar PIN de admin</button>${pinFabrica?' <span style="font-size:.72rem;color:var(--danger);font-weight:700;">⚠️ Sigue el PIN de fábrica</span>':''}`;
+  if(!a)return`<div class="card" style="border:1px solid rgba(245,158,11,.6);">
+    <h3 style="font-size:.85rem;font-weight:700;margin-bottom:6px;">🔐 Control de acceso: desactivado</h3>
+    <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">Hoy puede entrar cualquier cuenta con sesión. Al activarlo, solo entran las cuentas que habilites acá (arranca con todas las de esta lista) y vos quedás como administrador.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><button class="btn btn-primary btn-sm" onclick="accesoActivar()">Activar control de acceso</button>${pinBtn}</div></div>`;
+  const conPerfil=new Set((usrPerfiles||[]).map(u=>accesoNorm(u.email)));
+  const pendientes=(a.emails||[]).map(accesoNorm).filter(e=>!conPerfil.has(e));
+  return`<div class="card">
+    <h3 style="font-size:.85rem;font-weight:700;margin-bottom:6px;">🔐 Control de acceso: activado</h3>
+    <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">Solo entran las ${(a.emails||[]).length} cuentas habilitadas. Administradores: ${(a.admins||[]).map(escHtml).join(', ')||'—'}.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><input class="inp" id="accNuevo" type="email" placeholder="mail de una cuenta nueva" style="flex:1;min-width:180px;"><button class="btn btn-primary btn-sm" onclick="accesoAgregar()">➕ Habilitar</button></div>
+    ${pendientes.length?`<div style="font-size:.74rem;color:var(--muted);margin-bottom:8px;">Habilitadas que todavía no entraron: ${pendientes.map(e=>`${escHtml(e)} <a href="#" onclick="accesoCambiar('${escHtml(e)}',false);return false;" title="Quitar">✕</a>`).join(' · ')}</div>`:''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pinBtn}</div></div>`;
+}
+
 // ── USUARIOS DE LA APP (cuentas que entraron, con su estado) ──
 let usrPerfiles=null,usrCargando=false,usrCargadoAt=0;
 const usrNorm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
@@ -4625,6 +4721,7 @@ function renderUsuariosApp(recargar){
   const autorizados=new Set(Object.values(empleados).flatMap(e=>usrCuentasDe(e.nombre).map(u=>u.uid)));
   const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||usrUltimaVez(b).localeCompare(usrUltimaVez(a))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
   const on=lista.filter(enLinea).length;
+  const ac=document.getElementById('accCard');if(ac)ac.innerHTML=accesoCardHTML();
   if(c)c.textContent=`${lista.length}${on?` · 🟢 ${on} en línea`:''}`;
   if(!lista.length){l.innerHTML='<div class="empty"><div class="icon">📱</div><p>Todavía no hay usuarios registrados.</p></div>';return;}
   l.innerHTML=lista.map(u=>{
@@ -4638,12 +4735,16 @@ function renderUsuariosApp(recargar){
       autorizados.has(u.uid)?'🔑 Autorizado a traslados':'',
     ].filter(Boolean).join(' · ');
     const pest=window.Menu?window.Menu.resumen(permisosDB[u.uid]):'';
+    const em=accesoNorm(u.email),acc=accesoDB;
+    const tieneAcc=!acc||accesoTiene(acc,em),esAdm=!!acc&&(acc.admins||[]).map(accesoNorm).includes(em);
+    const accTxt=acc?(tieneAcc?`✅ Puede entrar${esAdm?' · ⭐ Administrador':''}`:'⛔ Sin acceso'):'';
+    const accBtns=acc&&em?`${em===accesoEmail()?'':`<button class="btn btn-ghost btn-sm" onclick="accesoCambiar('${escHtml(em)}',${!tieneAcc})">${tieneAcc?'⛔ Quitar acceso':'✅ Dar acceso'}</button>`}${tieneAcc?`<button class="btn btn-ghost btn-sm" onclick="accesoAdmin('${escHtml(em)}',${!esAdm})" title="${esAdm?'Quitar administrador':'Hacer administrador'}">${esAdm?'☆ Quitar admin':'⭐ Admin'}</button>`:''}`:'';
     return`<div class="sec-row"><div style="flex:1;min-width:0;">
       <div class="sec-name">👤 ${escHtml(u.nombre||'(sin nombre)')}${yo?' <span style="font-size:.7rem;color:var(--muted);">(vos)</span>':''}</div>
       <div class="sec-meta">${escHtml(u.email||'')}${u.email?' · ':''}${estado}</div>
       ${extras?`<div class="sec-meta">${extras}</div>`:''}
-      <div class="sec-meta">🧭 ${pest}</div></div>
-      <button class="btn btn-ghost btn-sm" onclick="usrPestanas('${u.uid}')" title="Elegir qué pestañas ve">🧭 Pestañas</button></div>`;
+      <div class="sec-meta">🧭 ${pest}</div>${accTxt?`<div class="sec-meta" style="color:${tieneAcc?'var(--muted)':'var(--danger)'};">${accTxt}</div>`:''}</div>
+      <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;"><button class="btn btn-ghost btn-sm" onclick="usrPestanas('${u.uid}')" title="Elegir qué pestañas ve">🧭 Pestañas</button>${accBtns}</div></div>`;
   }).join('');
 }
 
@@ -5083,7 +5184,17 @@ window.saveProfile = function(){
 };
 
 // ── ADMIN ──
-const ADMIN_PIN = '1234'; // Cambiá este PIN por el tuyo
+// PIN de admin: ya no está escrito en el código (el repo es público). Se guarda cifrado en acceso/lista.pinAdmin y se cambia
+// desde Usuarios → Control de acceso. Mientras no se cambie, vale el de fábrica (1234).
+const ADMIN_PIN_FABRICA_HASH='b04dc254b0ed68fce459bd64fbfb0c937b828a3170418ec29c4854af05617605';
+async function hashPinAdmin(pin){
+  const txt='tt-admin:'+pin;
+  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(txt));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function pinAdminOk(pin){
+  try{return (await hashPinAdmin(String(pin||'')))===((accesoDB&&accesoDB.pinAdmin)||ADMIN_PIN_FABRICA_HASH);}catch(e){return false;}
+}
 let isAdmin = false;
 let pinBuffer = '';
 let logoTapCount = 0;
@@ -5116,8 +5227,13 @@ window.pinPress = function(key){
   else if(pinBuffer.length<4){pinBuffer+=key;}
   updatePinDots();
   if(pinBuffer.length===4){
-    setTimeout(()=>{
-      if(pinBuffer===ADMIN_PIN){
+    setTimeout(async ()=>{
+      const pinOk=await pinAdminOk(pinBuffer);
+      if(pinOk&&!accesoEsAdmin()){
+        const pe=document.getElementById('pinError');pe.textContent='Esta cuenta no es administradora';pe.style.display='block';
+        pinBuffer='';updatePinDots();return;
+      }
+      if(pinOk){
         isAdmin=true;msgDiagVisible();if(window.Menu)window.Menu.aplicar();
         document.getElementById('adminModal').classList.remove('show');
         document.getElementById('adminBadge').style.display='block';
@@ -5134,7 +5250,7 @@ window.pinPress = function(key){
         showToast('Modo administrador activado 🔴','ok');
         openAdminPanel();
       }else{
-        document.getElementById('pinError').style.display='block';
+        const pe=document.getElementById('pinError');pe.textContent='PIN incorrecto';pe.style.display='block';
         pinBuffer='';updatePinDots();
       }
     },200);
@@ -5149,6 +5265,28 @@ function updatePinDots(){
 
 // ── MELI (sincronización con Mercado Libre) ──
 const MELI_WORKER_URL = 'https://meli-proxy.tomastodotenis.workers.dev';
+// Toda consulta al Worker de MeLi lleva la sesión de la app: el Worker ya no atiende a nadie que no haya iniciado sesión
+// con una cuenta habilitada. Se agrega sola acá, así ninguna pantalla tiene que acordarse.
+(function(){
+  const f0=window.fetch.bind(window);
+  window.fetch=async function(input,init){
+    try{
+      const url=typeof input==='string'?input:(input&&input.url)||'';
+      if(url.startsWith(MELI_WORKER_URL)&&currentUser&&currentUser.getIdToken){
+        init={...(init||{})};
+        const h=new window.Headers(init.headers||(typeof input!=='string'&&input.headers)||{});
+        if(!h.has('authorization')){h.set('authorization','Bearer '+await currentUser.getIdToken());init.headers=h;}
+      }
+    }catch(e){}
+    return f0(input,init);
+  };
+})();
+// Conectar MeLi: se abre con la sesión en la dirección (una pestaña nueva no puede mandar el encabezado)
+window.meliAuthStart=async function(){
+  const w=window.open('','_blank');
+  try{const t=await currentUser.getIdToken();const u=`${MELI_WORKER_URL}/auth/start?t=${encodeURIComponent(t)}`;if(w)w.location.href=u;else location.href=u;}
+  catch(e){if(w)w.close();showToast('No se pudo abrir la conexión con MeLi','err');}
+};
 let meliConfig = { syncActiva: false, depositos: null }; // depositos: ids de los depósitos que cuentan para MeLi (null = todos)
 // Depósitos cuyo stock se suma para MeLi. Si no se eligió ninguno todavía, cuentan todos (como antes).
 function meliDepsCuentan(){
@@ -5191,7 +5329,7 @@ window.adminMeliPanel = async function(){
     <div style="padding:10px;background:var(--surface2);border-radius:8px;margin-bottom:8px;">
       <div style="font-weight:700;font-size:.85rem;">${conectado ? '🟢 Conectado' : '🔴 Desconectado'}</div>
       ${conectado ? `<div style="font-size:.75rem;color:var(--muted);margin-top:3px;">Token con ${status.token_age_minutes ?? '?'} min de antigüedad</div>` : ''}
-      ${!conectado ? `<a href="${MELI_WORKER_URL}/auth/start" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="margin-top:8px;justify-content:center;width:100%;">🔗 Conectar con Mercado Libre</a>` : ''}
+      ${!conectado ? `<a href="#" onclick="meliAuthStart();return false;" class="btn btn-primary btn-sm" style="margin-top:8px;justify-content:center;width:100%;">🔗 Conectar con Mercado Libre</a>` : ''}
     </div>
     <div style="padding:10px;background:var(--surface2);border-radius:8px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
       <div>
@@ -5500,7 +5638,7 @@ window.meliPinPress = function(key){
   updateMeliPinDots();
   if(meliPinBuffer.length===4){
     setTimeout(async ()=>{
-      if(meliPinBuffer===ADMIN_PIN){
+      if(await pinAdminOk(meliPinBuffer)){
         closeMeliDisyuntorModal();
         try{
           await fetch(MELI_WORKER_URL+'/disconnect',{method:'POST'});
@@ -8126,7 +8264,7 @@ window.vlPinCerrar=function(){document.getElementById('vlPinModal').classList.re
 window.vlPinOk=async function(){
   const p=document.getElementById('vlPinInput').value.trim(), c=_vlPinCb;if(!c||!p)return;
   const okCaja=vlConfig.pinCajaHash&&(await vlHashPin(p))===vlConfig.pinCajaHash;
-  if(okCaja||(c.aceptaAdmin&&p===ADMIN_PIN)){document.getElementById('vlPinModal').classList.remove('show');_vlPinCb=null;c.cb();}
+  if(okCaja||(c.aceptaAdmin&&await pinAdminOk(p))){document.getElementById('vlPinModal').classList.remove('show');_vlPinCb=null;c.cb();}
   else{document.getElementById('vlPinError').style.display='block';document.getElementById('vlPinInput').value='';}
 };
 // ── Configuración: vendedores (PIN de caja) y, para el admin, PIN de caja / Sheet / depósito ──
@@ -8185,7 +8323,7 @@ window.vlGuardarAdmin=async function(){
   const pin=document.getElementById('vlCfgPin').value.trim();
   if(pin){
     if(!/^\d{4,8}$/.test(pin)){showToast('El PIN de caja tiene que ser de 4 a 8 números','err');return;}
-    if(pin===ADMIN_PIN){showToast('El PIN de caja tiene que ser distinto del de admin','err');return;}
+    if(await pinAdminOk(pin)){showToast('El PIN de caja tiene que ser distinto del de admin','err');return;}
     vlConfig.pinCajaHash=await vlHashPin(pin);document.getElementById('vlCfgPin').value='';
   }
   await fbSaveVentasConfig();vlRenderConfig();showToast('Configuración de ventas guardada','ok');

@@ -46,7 +46,7 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
     assert.match(r.texto, /Timbre 3B/); assert.match(r.texto, /Recibe: Juan P/);
     assert.match(r.html, /1234 &lt;b&gt;/, 'escapa lo que escribe el comprador');
     assert.equal(r.link, 'https://www.google.com/maps/search/?api=1&query=-34.6%2C-58.4');
-    assert.equal(r.copiado, 'Av. Rivadavia 1234 <b>', 'copia solo calle y número');
+    assert.equal(r.copiado, '📍 *Av. Rivadavia 1234 <b>* · Flores, Capital Federal, CP 1406\n📝 Referencia: Timbre 3B\n👤 Recibe: Juan P', 'copia como se ve, con la calle en negrita para WhatsApp');
     assert.equal(r.btnTxt, '✓ Copiado');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }

@@ -32,3 +32,7 @@ App web instalable (PWA) para Todo Tenis & Running. Datos en Firebase (Firestore
 
 ## Próximos pasos del plan
 Sacar de `index.html`, de a un módulo por vez y con sus pruebas: Planilla, Depósito, Odoo, MeLi, Escáner (Mensajes ya está afuera, en `mensajes.js`). Cuando la mitad esté afuera, pasar a Vite + TypeScript.
+
+## Control de acceso (seguridad)
+- `acceso/lista` = `{emails, admins, pinAdmin}`: solo entran las cuentas de `emails`; el modo admin pide el PIN **y** una cuenta de `admins`. El PIN se guarda cifrado (ya no está en el código). Se maneja en Usuarios → Control de acceso. Si el documento no existe, entra cualquier cuenta con sesión (como antes).
+- Lo mismo controlan las reglas de Firestore (`firestore.rules`, se publican a mano en la consola de Firebase) y el Worker de MeLi (toda consulta lleva la sesión de la app; la app la agrega sola en `fetch`). Las herramientas del Worker que se abren a mano en el navegador piden `?key=PROMOS_KEY`.

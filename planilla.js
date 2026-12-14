@@ -396,15 +396,25 @@
   // Dirección de entrega (solo Flex), como en "Datos del envío" del detalle de la venta. Tocándola abre el mapa.
   const escP=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Copia solo calle y número (para pegarlo en la app del cadete, el mapa, un mensaje...)
+  // Texto para pegar en WhatsApp (al cadete), igual que se ve en la Planilla. *…* = negrita en WhatsApp.
+  function planillaTextoDestino(a){
+    const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
+    const lineas=[];
+    if(a.calle||zona)lineas.push(`📍 ${a.calle?`*${String(a.calle).replace(/\*/g,'')}*`:''}${a.calle&&zona?' · ':''}${zona}`);
+    if(a.referencia)lineas.push(`📝 Referencia: ${a.referencia}`);
+    if(a.recibe)lineas.push(`👤 Recibe: ${a.recibe}`);
+    return lineas.join('\n');
+  }
   window.planillaCopiarCalle=async function(id,btn){
     const r=planillaData.concat(listasData).find(x=>x.id===id);
-    const txt=r&&r.despacho&&r.despacho.destino&&r.despacho.destino.calle;
+    const a=r&&r.despacho&&r.despacho.destino;
+    const txt=a?planillaTextoDestino(a):'';
     if(!txt)return;
     let ok=false;
     try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){
       try{const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0;';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);ok=document.execCommand('copy');ta.remove();}catch(e2){ok=false;}
     }
-    if(ok){showToast('📋 Copiado: '+txt,'ok');if(btn){const t=btn.textContent;btn.textContent='✓ Copiado';setTimeout(()=>{btn.textContent=t;},1500);}}
+    if(ok){showToast('📋 Copiado: '+(a.calle||'dirección'),'ok');if(btn){const t=btn.textContent;btn.textContent='✓ Copiado';setTimeout(()=>{btn.textContent=t;},1500);}}
     else showToast('No se pudo copiar','err');
   };
   function planillaDestinoHTML(r){
@@ -413,7 +423,7 @@
     const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
     const q=a.lat!=null&&a.lon!=null?`${a.lat},${a.lon}`:[a.calle,a.ciudad,a.provincia,'Argentina'].filter(Boolean).join(', ');
     const mapa=`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-    const copiar=a.calle?`<button type="button" class="pl-copiar" onclick="planillaCopiarCalle('${r.id}',this)" title="Copiar calle y número">📋 Copiar</button>`:'';
+    const copiar=a.calle?`<button type="button" class="pl-copiar" onclick="planillaCopiarCalle('${r.id}',this)" title="Copiar la dirección para mandarla por WhatsApp">📋 Copiar</button>`:'';
     return `<div class="pl-destino"><a href="${mapa}" target="_blank" rel="noopener" title="Ver en el mapa">📍 <b>${escP(a.calle||'Sin calle')}</b>${zona?' · '+escP(zona):''}</a>`
       +(a.referencia?`<div>📝 ${escP(a.referencia)}</div>`:'')
       +(a.recibe?`<div>👤 Recibe: ${escP(a.recibe)}</div>`:'')+(copiar?`<div style="margin-top:4px;">${copiar}</div>`:'')+'</div>';
