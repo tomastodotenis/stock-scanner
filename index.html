@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=13" defer></script>
+  <script src="planilla.js?v=18" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
@@ -1275,8 +1275,11 @@
           <option value="titulo">Orden: por título</option>
         </select>
       </div>
+      <div id="planillaZebraEstado" style="display:flex;align-items:center;gap:8px;font-size:.72rem;color:var(--muted);margin:6px 0;"></div>
       <div style="display:none;gap:8px;" id="planillaActions">
         <button class="btn btn-primary btn-sm" id="planillaBtnImprimir" onclick="imprimirPlanilla()" style="flex:1;justify-content:center;">🖨️ Imprimir</button>
+        <button class="btn btn-ghost btn-sm" id="planillaBtnEtiqMarcar" onclick="planillaEtiqMarcarTodas()" style="flex:none;display:none;" title="Marcar o desmarcar todas las etiquetas de la lista">☑ Marcar</button>
+        <button class="btn btn-primary btn-sm" id="planillaBtnEtiquetas" onclick="planillaEtiquetasLote(this)" style="flex:1;justify-content:center;display:none;" title="Imprimir las etiquetas de MeLi de la lista en la Zebra">🏷️ Etiquetas Zebra</button>
         <label style="display:flex;align-items:center;gap:5px;font-size:.74rem;color:var(--muted);flex:none;"><input type="checkbox" id="planillaImpSoloDep" /> Imprimir solo el depósito elegido</label>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaXLSX()" style="flex:1;justify-content:center;">⬇️ Excel</button>
         <button class="btn btn-ghost btn-sm" onclick="exportPlanillaCSV()" style="flex:1;justify-content:center;">⬇️ CSV (Google Sheets)</button>
@@ -1621,7 +1624,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121114';
+const APP_BUILD = '2026121119';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -7987,6 +7990,7 @@ function msgIniciarLlamadas(){
 function stopMensajeria(){
   if(window.Mensajes)window.Mensajes.detener();
   if(window.Ingresos)window.Ingresos.detener();
+  if(window.Planilla&&window.Planilla.detenerEstacion)window.Planilla.detenerEstacion();
   if(window.Llamadas)window.Llamadas.detener();
   msgActualizarBadge();
 }

@@ -31,7 +31,7 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
       const bloques = [...document.querySelectorAll('#planillaList .pl-destino')];
       let copiado = null;
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { copiado = t; } } });
-      const btn = document.querySelector('#planillaList .pl-copiar');
+      const btn = document.querySelector('#planillaList .pl-destino .pl-copiar');
       await planillaCopiarCalle('a', btn);
       const btnTxt = btn.textContent;
       const segunda = pedidos.length; await Planilla._test.cargarDespachos();

@@ -36,3 +36,9 @@ Sacar de `index.html`, de a un módulo por vez y con sus pruebas: Planilla, Dep�
 ## Control de acceso (seguridad)
 - `acceso/lista` = `{emails, admins, pinAdmin}`: solo entran las cuentas de `emails`; el modo admin pide el PIN **y** una cuenta de `admins`. El PIN se guarda cifrado (ya no está en el código). Se maneja en Usuarios → Control de acceso. Si el documento no existe, entra cualquier cuenta con sesión (como antes).
 - Lo mismo controlan las reglas de Firestore (`firestore.rules`, se publican a mano en la consola de Firebase) y el Worker de MeLi (toda consulta lleva la sesión de la app; la app la agrega sola en `fetch`). Las herramientas del Worker que se abren a mano en el navegador piden `?key=PROMOS_KEY`.
+
+## Etiquetas de envío e impresión a distancia
+- Worker `GET /etiquetas?ids=…` trae las etiquetas de MeLi en ZPL (Zebra) y las descomprime. MeLi las marca como impresas.
+- En un aparato marcado como impresora (`localStorage ss_estacion_zebra = 1`, la PC con la Zebra), los botones 🏷️ mandan el ZPL a Zebra Browser Print (127.0.0.1:9100 / 9101).
+- En cualquier otro aparato, los botones dejan un pedido en `impresiones/{id}` (`ships`, `estado: pendiente`). La PC impresora escucha los pendientes, imprime y pone `impresa` o `error`; los de más de 2 h quedan `vencida`.
+- La PC impresora avisa que está prendida cada 2 min en `config/impresora` (`nombre`, `uid`, `visto`); se toma como conectada si avisó en los últimos 5 min.

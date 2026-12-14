@@ -36,6 +36,7 @@
         API.render();
       });
     } catch (e) { console.error(e); }
+    if (API.escucharEstacion) API.escucharEstacion();
   }
 
   function montar() {
@@ -153,7 +154,8 @@
         const sku=String(p.sku||'').trim();
         if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
         const ub=ubicarSku(sku);
-        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante:'',deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,itemId:p.item_id?String(p.item_id):null,variationId:p.variation_id?String(p.variation_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
+        const variante=(Array.isArray(p.variacion)?p.variacion:[]).map(a=>`${a.nombre}: ${a.valor}`).join(' | ');
+        out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante,deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,itemId:p.item_id?String(p.item_id):null,variationId:p.variation_id?String(p.variation_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
       });
       if(!out.length){
         st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
@@ -288,7 +290,7 @@
     if(document.getElementById('plFotoEstilo'))return;
     const st=document.createElement('style');st.id='plFotoEstilo';
     st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}'
-      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}.pl-copiar{flex:none;border:1px solid var(--border);background:var(--surface,#fff);color:inherit;border-radius:6px;font-size:.68rem;padding:3px 7px;cursor:pointer;white-space:nowrap}';
+      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}.pl-color{font-family:inherit;font-size:.72rem;font-weight:700;color:var(--text);margin-top:3px;white-space:normal;word-break:break-word}.pl-etiq-sel{display:inline-flex;align-items:center;padding:1px 5px;margin-left:4px;vertical-align:middle}.pl-etiq-sel input{margin:0;width:15px;height:15px;cursor:pointer}.stbl-row.pl-marcada{background:rgba(255,230,0,.13)}.pl-copiar{flex:none;border:1px solid var(--border);background:var(--surface,#fff);color:inherit;border-radius:6px;font-size:.68rem;padding:3px 7px;cursor:pointer;white-space:nowrap}';
     document.head.appendChild(st);
   }
 
@@ -356,7 +358,18 @@
   
   // Resalta "Talle : ..." dentro del texto de variante con el mismo color que sector/depósito,
   // para que se vea de un vistazo al juntar el pedido.
+  // Color de la variante ("Color: Negro", "Color principal: Azul"…), si la venta tiene
+  const RE_COLOR=/(?:^|\|)\s*(color[^:|]*)\s*:\s*([^|]+)/i;
+  function planillaColor(variante){
+    if(!variante||typeof variante!=='string')return '';
+    const m=variante.match(RE_COLOR);return m?m[2].trim():'';
+  }
+  function planillaSinColor(variante){
+    if(!variante||typeof variante!=='string')return variante||'';
+    return variante.split('|').map(x=>x.trim()).filter(x=>x&&!/^color[^:]*:/i.test(x)).join(' | ');
+  }
   function planillaVarianteHTML(variante){
+    variante=planillaSinColor(variante); // el color se muestra abajo del SKU
     if(!variante)return '';
     const m=variante.match(/Talle\s*:\s*[^|]+/i);
     if(!m)return variante;
@@ -369,6 +382,215 @@
   // Línea de despacho bajo el título, al estilo de la pantalla de ventas de MeLi:
   //   "Etiqueta lista para imprimir" (link a la venta) + cuándo hay que entregar el paquete.
   // La hora sale del SLA de MeLi (expected_date). Ojo: MeLi no informa el fin de la ventana de colecta.
+  // ── Etiquetas de envío (Zebra) ──
+  // La etiqueta la da MeLi (formato Zebra/ZPL) y se manda a la Zebra con "Zebra Browser Print", el programa gratis de Zebra
+  // instalado en la compu que tiene la impresora. Si no está, se descarga el archivo .zpl. Al descargarla, MeLi la pasa a
+  // "impresa" (igual que imprimirla desde Ventas), así que después se actualiza la lista.
+  const ZEBRAS=['http://127.0.0.1:9100','https://127.0.0.1:9101'];
+  async function zebraImprimir(zpl,soloProbar){
+    let dev,base;
+    for(const b of ZEBRAS){
+      const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),2500);
+      try{const r=await fetch(b+'/default?type=printer',{signal:ctl.signal});const t=await r.text();dev=t?JSON.parse(t):null;base=b;break;}
+      catch(e){}finally{clearTimeout(to);}
+    }
+    if(!base)throw new Error('sin-browser-print');
+    if(!dev||!dev.uid){ // sin impresora predeterminada: se usa la primera Zebra que vea Browser Print (USB, red o compartida)
+      try{const r=await fetch(base+'/available');const d=await r.json();dev=(d&&d.printer||[])[0]||null;}catch(e){}
+    }
+    if(!dev||!dev.uid)throw new Error('sin-impresora');
+    if(soloProbar)return dev.name||'Zebra';
+    const w=await fetch(base+'/write',{method:'POST',headers:{'content-type':'text/plain;charset=UTF-8'},body:JSON.stringify({device:dev,data:zpl})});
+    if(!w.ok)throw new Error('no-imprimio');
+    return dev.name||'Zebra';
+  }
+  function descargarZpl(zpl){
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([zpl],{type:'text/plain'}));
+    a.download=`etiquetas-meli-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.zpl`;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+  }
+  async function traerZpl(ships){
+    let zpl='';const errores=[];
+    for(let i=0;i<ships.length;i+=50){
+      const t=ships.slice(i,i+50);
+      const r=await fetch(`${D.workerUrl}/etiquetas?ids=${t.join(',')}`);
+      if(r.ok)zpl+=await r.text()+'\n';
+      else{let d={};try{d=await r.json();}catch(e){}errores.push(d.error||('Error '+r.status));}
+    }
+    return {zpl,errores};
+  }
+  const plural=(n,s1,s2)=>n===1?s1:s2;
+  function refrescarEnUnRato(){setTimeout(()=>{try{API.actualizar&&API.actualizar({auto:true});}catch(e){}},4000);}
+
+  // ── Impresión a distancia ──
+  // La PC que tiene la Zebra enchufada se marca como "impresora" (queda guardado en ese aparato). Desde cualquier otro
+  // aparato (celu, otra PC) los botones de etiquetas dejan un pedido en Firestore (`impresiones`) y esa PC, con la app
+  // abierta, lo toma, trae las etiquetas de MeLi y las manda a la Zebra. Avisa que está prendida cada 2 minutos en config/impresora.
+  const LS_EST='ss_estacion_zebra';
+  const ONLINE_MS=5*60e3, VENCE_MS=2*3600e3;
+  function esEstacion(){try{return localStorage.getItem(LS_EST)==='1';}catch(e){return false;}}
+  let estacionInfo=null,unsubEstInfo=null,unsubCola=null,latido=null,colaOcupada=false,colaOtraVez=false,ultimaCola=[];
+  const msDe=v=>v&&v.toMillis?v.toMillis():(Number(v)||0);
+  function estacionOnline(){return !!estacionInfo&&Date.now()-msDe(estacionInfo.visto)<ONLINE_MS;}
+  function pintarEstacion(){
+    const el=document.getElementById('planillaZebraEstado');if(!el)return;
+    const yo=esEstacion();
+    let txt;
+    if(yo)txt='🖨️ <b>Esta PC es la impresora de etiquetas.</b> Dejá la app abierta para que imprima lo que manden desde otros aparatos.';
+    else if(estacionOnline())txt=`🖨️ Las etiquetas se imprimen en la Zebra de <b>${esc(estacionInfo.nombre||'la PC del Local')}</b> 🟢`;
+    else if(estacionInfo)txt=`🖨️ La PC de la Zebra (${esc(estacionInfo.nombre||'Local')}) <b>no está conectada</b> 🔴: lo que mandes se imprime cuando se abra la app ahí (hasta 2 h).`;
+    else txt='🖨️ Todavía no hay ninguna PC marcada como impresora de etiquetas.';
+    el.innerHTML=`<span style="flex:1;">${txt}</span><button type="button" class="pl-copiar" onclick="planillaEstacionCambiar()">${yo?'Dejar de imprimir acá':'Usar esta PC como impresora'}</button>`;
+  }
+  function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  function escucharEstacion(){
+    try{
+      const {db,doc,onSnapshot}=D.fb();
+      if(unsubEstInfo)unsubEstInfo();
+      unsubEstInfo=onSnapshot(doc(db,'config','impresora'),s=>{estacionInfo=s.exists()?s.data():null;pintarEstacion();});
+      if(esEstacion())arrancarEstacion();else pararEstacion();
+    }catch(e){console.error(e);}
+  }
+  function avisarPrendida(){
+    try{const {db,doc,setDoc,serverTimestamp}=D.fb();const u=D.usuario();
+      setDoc(doc(db,'config','impresora'),{nombre:D.nombre?D.nombre():'',uid:u&&u.uid||null,visto:serverTimestamp()},{merge:true}).catch(()=>{});}catch(e){}
+  }
+  function arrancarEstacion(){
+    if(unsubCola)return;
+    const {db,collection,query,where,onSnapshot}=D.fb();
+    avisarPrendida();latido=setInterval(avisarPrendida,2*60e3);
+    unsubCola=onSnapshot(query(collection(db,'impresiones'),where('estado','==','pendiente')),snap=>{
+      ultimaCola=snap.docs.map(d=>({id:d.id,...d.data()}));procesarCola();
+    });
+  }
+  function pararEstacion(){if(unsubCola){unsubCola();unsubCola=null;}if(latido){clearInterval(latido);latido=null;}}
+  async function procesarCola(){
+    if(colaOcupada){colaOtraVez=true;return;}
+    colaOcupada=true;
+    try{
+      do{
+        colaOtraVez=false;
+        const trabajos=ultimaCola.slice().sort((a,b)=>msDe(a.creado)-msDe(b.creado));ultimaCola=[];
+        const {db,doc,setDoc,serverTimestamp}=D.fb();
+        for(const t of trabajos){
+          const ref=doc(db,'impresiones',t.id);
+          if(t.creado&&Date.now()-msDe(t.creado)>VENCE_MS){await setDoc(ref,{estado:'vencida'},{merge:true});continue;}
+          await setDoc(ref,{estado:'imprimiendo'},{merge:true});
+          try{
+            const {zpl,errores}=await traerZpl(t.ships||[]);
+            if(!zpl.trim())throw new Error('MeLi no dio las etiquetas: '+(errores[0]||'error'));
+            const imp=await zebraImprimir(zpl);
+            await setDoc(ref,{estado:'impresa',impresora:imp,impresaEn:serverTimestamp(),errores:errores.length?errores:null},{merge:true});
+            const n=(t.ships||[]).length;
+            showToast(`🖨️ ${n} ${plural(n,'etiqueta','etiquetas')} de ${t.por||'otro aparato'} a la Zebra`,'ok');
+          }catch(e){
+            const msg=e.message==='sin-browser-print'?'Esta PC no encuentra Zebra Browser Print':e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora':(e.message||'error');
+            await setDoc(ref,{estado:'error',error:msg},{merge:true});
+            showToast('❌ No se pudo imprimir: '+msg,'err');
+          }
+        }
+        if(trabajos.length)refrescarEnUnRato();
+      }while(colaOtraVez);
+    }catch(e){console.error(e);}
+    finally{colaOcupada=false;}
+  }
+  window.planillaEstacionCambiar=async function(){
+    if(esEstacion()){
+      if(!confirm('¿Dejar de usar esta PC como impresora de etiquetas?'))return;
+      try{localStorage.removeItem(LS_EST);}catch(e){}
+      pararEstacion();pintarEstacion();showToast('Esta PC ya no imprime las etiquetas','ok');return;
+    }
+    try{await zebraImprimir(null,true);}
+    catch(e){showToast(e.message==='sin-impresora'?'Zebra Browser Print está, pero no ve la Zebra. Revisá que esté enchufada y elegida en Browser Print.':'Esta PC no tiene Zebra Browser Print abierto: tiene que ser la PC que tiene la Zebra enchufada.','err');return;}
+    if(estacionOnline()&&estacionInfo.uid&&!confirm(`Ahora imprime la PC de ${estacionInfo.nombre||'otro usuario'}. ¿Pasar la impresión a esta PC?`))return;
+    try{localStorage.setItem(LS_EST,'1');}catch(e){}
+    arrancarEstacion();pintarEstacion();showToast('✅ Esta PC ahora imprime las etiquetas. Dejá la app abierta.','ok');
+  };
+  async function mandarAImprimir(ships){
+    const {db,doc,collection,setDoc,onSnapshot,serverTimestamp}=D.fb();const u=D.usuario();
+    const ref=doc(collection(db,'impresiones'));
+    await setDoc(ref,{ships,n:ships.length,estado:'pendiente',creado:serverTimestamp(),por:D.nombre?D.nombre():'',porUid:u&&u.uid||null});
+    const online=estacionOnline();
+    showToast(online?`📤 ${ships.length} ${plural(ships.length,'etiqueta mandada','etiquetas mandadas')} a la Zebra del Local`:'📤 Pedido guardado: se imprime cuando se abra la app en la PC de la Zebra','ok');
+    // Se espera la respuesta de la PC de la Zebra (hasta 3 minutos) para avisar cómo salió
+    let fin=null;
+    const off=onSnapshot(ref,s=>{
+      const d=s.data()||{};
+      if(d.estado==='impresa'){showToast(`✅ Impresas en la Zebra (${d.n||ships.length})`,'ok');refrescarEnUnRato();cerrar();}
+      else if(d.estado==='error'){showToast('❌ La Zebra no imprimió: '+(d.error||'error'),'err');cerrar();}
+    });
+    function cerrar(){try{off();}catch(e){}if(fin)clearTimeout(fin);}
+    fin=setTimeout(cerrar,3*60e3);
+  }
+
+  let _plEtiqOcupado=false;
+  async function planillaEtiquetas(ships,btn){
+    ships=[...new Set(ships.filter(Boolean))];
+    if(!ships.length){showToast('No hay ventas con envío de MeLi para imprimir','err');return;}
+    if(_plEtiqOcupado)return;_plEtiqOcupado=true;
+    const txt0=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='⏳ …';}
+    try{
+      if(!esEstacion()){await mandarAImprimir(ships);return true;}
+      const {zpl,errores}=await traerZpl(ships);
+      if(!zpl.trim()){showToast('MeLi no dio las etiquetas: '+(errores[0]||'error'),'err');return;}
+      try{
+        const imp=await zebraImprimir(zpl);
+        showToast(`🏷️ ${ships.length} ${plural(ships.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+(errores.length?` (algunas fallaron: ${errores[0]})`:''),errores.length?'err':'ok');
+      }catch(e){
+        descargarZpl(zpl);
+        showToast(e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo de etiquetas':'No está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)','err');
+      }
+      refrescarEnUnRato(); // MeLi tarda unos segundos en pasarlas a "impresa"
+      return true;
+    }catch(e){console.error(e);showToast('No se pudieron mandar las etiquetas','err');}
+    finally{_plEtiqOcupado=false;if(btn){btn.disabled=false;btn.textContent=txt0;}}
+  }
+  // Etiquetas marcadas para imprimir (como en MeLi): se guardan por número de envío, solo en este aparato
+  const selEtiq=new Set();
+  function botonesEtiq(filtered){
+    filtered=filtered||planillaFiltradas();
+    const enLista=new Set(filtered.map(r=>r.shipmentId).filter(Boolean));
+    const todos=new Set(planillaData.concat(listasData).map(r=>r.shipmentId).filter(Boolean));
+    [...selEtiq].forEach(sh=>{if(!todos.has(sh))selEtiq.delete(sh);}); // ventas que ya no están
+    const nSel=selEtiq.size;
+    const btnEt=document.getElementById('planillaBtnEtiquetas');
+    if(btnEt&&!btnEt.disabled){
+      btnEt.textContent=nSel?`🏷️ Imprimir marcadas (${nSel})`:`🏷️ Etiquetas Zebra (${enLista.size})`;
+      btnEt.style.display=(nSel||enLista.size)?'':'none';
+    }
+    const btnM=document.getElementById('planillaBtnEtiqMarcar');
+    if(btnM){
+      const todasMarcadas=enLista.size&&[...enLista].every(sh=>selEtiq.has(sh));
+      btnM.textContent=todasMarcadas?`✖ Desmarcar (${nSel})`:`☑ Marcar las ${enLista.size}`;
+      btnM.style.display=enLista.size?'':'none';
+    }
+  }
+  window.planillaEtiqSel=function(sh,on,el){
+    if(!sh)return;
+    if(on)selEtiq.add(String(sh));else selEtiq.delete(String(sh));
+    // todas las filas del mismo envío quedan iguales
+    document.querySelectorAll(`#planillaList input[data-envio="${CSS.escape(String(sh))}"]`).forEach(i=>{i.checked=!!on;const f=i.closest('.stbl-row');if(f)f.classList.toggle('pl-marcada',!!on);});
+    botonesEtiq();
+  };
+  window.planillaEtiqMarcarTodas=function(){
+    const enLista=[...new Set(planillaFiltradas().map(r=>r.shipmentId).filter(Boolean))];
+    const todas=enLista.length&&enLista.every(sh=>selEtiq.has(sh));
+    if(todas)selEtiq.clear();else enLista.forEach(sh=>selEtiq.add(sh));
+    API.render();
+  };
+  window.planillaEtiquetaUna=function(id,btn){
+    const r=planillaData.concat(listasData).find(x=>x.id===id);if(!r||!r.shipmentId)return;
+    planillaEtiquetas([r.shipmentId],btn);
+  };
+  window.planillaEtiquetasLote=async function(btn){
+    const marcadas=selEtiq.size>0;
+    const ships=marcadas?[...selEtiq]:[...new Set(planillaFiltradas().map(r=>r.shipmentId).filter(Boolean))];
+    if(!ships.length){showToast('No hay ventas con envío de MeLi en la lista','err');return;}
+    if(!confirm(`¿Imprimir ${ships.length} etiqueta${ships.length===1?'':'s'} de MeLi en la Zebra${esEstacion()?'':' del Local'}?\n\n${marcadas?'Son las que marcaste.':'Son las de la lista como está filtrada ahora (para elegir algunas, marcalas con el cuadradito 🏷️).'} Después pasan a "Listas para despachar".`))return;
+    const ok=await planillaEtiquetas(ships,btn);
+    if(ok&&marcadas){selEtiq.clear();API.render();}
+  };
+
   function planillaDespachoHTML(r){
     if(!r.ventaId&&!r.despacho)return '';
     const link=r.ventaId?`https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(r.ventaId)}/detalle`:null;
@@ -391,7 +613,9 @@
       const col=vencido?'var(--danger)':'var(--muted)';
       linea=`<div style="font-size:.7rem;color:${col};${vencido?'font-weight:700;':''}">${vencido?'⚠️ Demorado · ':''}${tipo}: ${cuando} ${hora} hs</div>`;
     }
-    return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}</div>${linea}${planillaDestinoHTML(r)}`;
+    const marca=r.shipmentId?` <label class="pl-copiar pl-etiq-sel" title="Marcar para imprimir varias juntas"><input type="checkbox" data-envio="${r.shipmentId}" ${selEtiq.has(String(r.shipmentId))?'checked':''} onchange="planillaEtiqSel('${r.shipmentId}',this.checked)"></label>`:'';
+    const btnEt=r.shipmentId?` <button type="button" class="pl-copiar pl-etiq" onclick="planillaEtiquetaUna('${r.id}',this)" title="Imprimir la etiqueta de MeLi en la Zebra">🏷️ ${r.etiqueta==='impresa'?'Reimprimir':'Imprimir'}</button>`:'';
+    return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}${marca}${btnEt}</div>${linea}${planillaDestinoHTML(r)}`;
   }
   // Dirección de entrega (solo Flex), como en "Datos del envío" del detalle de la venta. Tocándola abre el mapa.
   const escP=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -490,6 +714,7 @@
   
     const btnImp=document.getElementById('planillaBtnImprimir');
     if(btnImp){const t=planillaFiltroTxt();btnImp.textContent='🖨️ Imprimir'+(t?` · ${t}`:'')+` (${filtered.length})`;}
+    botonesEtiq(filtered);
     const list=document.getElementById('planillaList');
     if(!filtered.length){
       list.innerHTML='<div class="empty"><div class="icon">🔍</div><p>Sin resultados.</p></div>';
@@ -505,14 +730,14 @@
         if(g!==grupoPrev){grupoPrev=g;const n=filtered.filter(x=>(x.checked?'✅ Ya juntadas':grupoDe(x))===g);cab=`<div style="padding:5px 10px;font-size:.72rem;font-weight:700;color:var(--accent-text);background:var(--surface2,rgba(127,127,127,.12));border-bottom:1px solid var(--border);">${g} · ${n.length} ${n.length===1?'venta':'ventas'} · ${n.reduce((s,x)=>s+x.unidades,0)} u.</div>`;}
       }
       return cab+`
-      <div class="stbl-row" style="grid-template-columns:50px 110px 1fr 160px 120px 50px;min-width:690px;${r.checked?'opacity:.45;':''}">
+      <div class="stbl-row${r.shipmentId&&selEtiq.has(String(r.shipmentId))?' pl-marcada':''}" style="grid-template-columns:50px 110px 1fr 160px 120px 50px;min-width:690px;${r.checked?'opacity:.45;':''}">
         <div class="rqty" style="border-right:1px solid var(--border);">${r.checked?'✅':r.unidades}</div>
-        <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku}</div>
+        <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku}${planillaColor(r.variante)?`<div class="pl-color">🎨 ${esc(planillaColor(r.variante))}</div>`:''}</div>
         <div style="border-right:1px solid var(--border);display:flex;gap:8px;align-items:flex-start;min-width:0;">
           ${planillaFotoHTML(r)}
           <div style="min-width:0;${r.checked?'text-decoration:line-through;':''}">
           <div class="rname">${r.titulo||'—'}</div>
-          ${r.variante?`<div class="rsku">${planillaVarianteHTML(r.variante)}</div>`:''}
+          ${planillaSinColor(r.variante)?`<div class="rsku">${planillaVarianteHTML(r.variante)}</div>`:''}
           ${planillaDespachoHTML(r)}
           </div>
         </div>
@@ -534,13 +759,13 @@
     const q=(document.getElementById('planillaSearch')?.value||'').trim();
     const filtTxt=planillaFiltroTxt();
     const uni=data.reduce((a,r)=>a+(Number(r.unidades)||0),0);
-    const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}</td><td>${esc(r.titulo||'—')}${r.variante?`<div class="v">${esc(typeof r.variante==='string'?r.variante:JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
+    const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}${planillaColor(r.variante)?`<div class="col">${esc(planillaColor(r.variante))}</div>`:''}</td><td>${esc(r.titulo||'—')}${planillaSinColor(r.variante)?`<div class="v">${esc(typeof r.variante==='string'?planillaSinColor(r.variante):JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
     const win=window.open('','_blank');
     if(!win){showToast('El navegador bloqueó la ventana de impresión','err');return;}
     win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Planilla de búsqueda — Todo Tenis & Running</title><style>
     body{font-family:Arial,sans-serif;margin:20px;color:#111;}h1{font-size:19px;margin:0 0 3px;}.sub{font-size:12px;color:#555;margin-bottom:12px;}
     table{width:100%;border-collapse:collapse;font-size:12px;}th{background:#111;color:#fff;padding:6px 7px;text-align:left;}td{padding:6px 7px;border-bottom:1px solid #ccc;vertical-align:top;}
-    .c{width:24px;text-align:center;font-size:16px;}.q{width:40px;text-align:center;font-weight:700;font-size:14px;}.m{font-family:monospace;font-size:11px;width:110px;}.s{font-weight:700;width:120px;}.v{font-size:11px;color:#555;}
+    .c{width:24px;text-align:center;font-size:16px;}.q{width:40px;text-align:center;font-weight:700;font-size:14px;}.m{font-family:monospace;font-size:11px;width:110px;}.s{font-weight:700;width:120px;}.v{font-size:11px;color:#555;}.col{font-family:Arial,sans-serif;font-size:11px;font-weight:700;margin-top:2px;}
     tr.ok td{color:#999;text-decoration:line-through;}.footer{margin-top:12px;font-size:11px;color:#888;}
     @media print{body{margin:8px;}thead{display:table-header-group;}tr{page-break-inside:avoid;}}</style></head><body>
     <h1>Planilla de búsqueda — Todo Tenis & Running</h1>
@@ -666,16 +891,17 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos;
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
   }
 
   window.Planilla = {
     iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } },
     escuchar, render: () => API.render && API.render(),
+    detenerEstacion: () => { if (API.pararEstacion) API.pararEstacion(); },
     listas: () => listasData,
     despachadas: () => despachadasData,
     // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
     refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
-    _test: { cargarFotos: () => API.cargarFotos(), cargarDespachos: () => API.cargarDespachos(), guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    _test: { cargarFotos: () => API.cargarFotos(), cargarDespachos: () => API.cargarDespachos(), etiquetas: (ships) => API.etiquetas(ships), get seleccion() { return API.seleccion(); }, color: v => API.color(v), sinColor: v => API.sinColor(v), escucharEstacion: () => API.escucharEstacion(), procesarCola: (c) => { API.setCola(c); return API.procesarCola(); }, guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();
