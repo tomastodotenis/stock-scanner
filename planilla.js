@@ -24,7 +24,11 @@
     if (!D.usuario()) return;
     try { const { db, doc, setDoc } = D.fb(); await setDoc(doc(db, 'config', 'planilla'), { data: planillaData, listas: listasData, despachadas: despachadasData, upd: new Date().toISOString(), por: D.nombre() }); } catch (e) { console.error(e); }
   };
+  let escucharPendiente = false;
   function escuchar() {
+    // Si el login llega antes de que se arme la Planilla, se engancha apenas se arma (antes se perdía)
+    if (!D || !API.render) { escucharPendiente = true; return; }
+    escucharPendiente = false;
     try {
       const { db, doc, onSnapshot } = D.fb();
       if (unsubPlanilla) unsubPlanilla();
@@ -895,7 +899,7 @@
   }
 
   window.Planilla = {
-    iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } },
+    iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } if (escucharPendiente) escuchar(); },
     escuchar, render: () => API.render && API.render(),
     detenerEstacion: () => { if (API.pararEstacion) API.pararEstacion(); },
     listas: () => listasData,

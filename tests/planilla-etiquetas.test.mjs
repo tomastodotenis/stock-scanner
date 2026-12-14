@@ -221,3 +221,23 @@ test('Etiquetas: se pueden marcar varias (como en MeLi) e imprimir solo esas', a
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Planilla: si el login llega antes de armar la Planilla, igual se engancha (y aparece la línea de la impresora)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
+    const r = await page.evaluate(() => {
+      const refs = [];
+      window._fb = { db: {}, doc: (db, c, i) => c + '/' + i, onSnapshot: (ref, ok) => { refs.push(ref); ok({ exists: () => false, data: () => ({}) }); return () => {}; }, setDoc: async () => {} };
+      currentUser = { uid: 'U1' };
+      Planilla.escuchar(); // llega el login primero
+      const antes = refs.length;
+      iniciarPlanilla();   // recién ahora se arma
+      return { antes, refs, linea: document.getElementById('planillaZebraEstado').textContent };
+    });
+    assert.equal(r.antes, 0);
+    assert.deepEqual(r.refs.sort(), ['config/impresora', 'config/planilla']);
+    assert.match(r.linea, /Usar esta PC como impresora/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
