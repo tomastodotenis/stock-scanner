@@ -625,10 +625,42 @@
   const escP=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Copia solo calle y número (para pegarlo en la app del cadete, el mapa, un mensaje...)
   // Texto para pegar en WhatsApp (al cadete), igual que se ve en la Planilla. *…* = negrita en WhatsApp.
-  function planillaTextoDestino(a){
+  // Tipo de producto a partir del título de MeLi ("Zapatilla Asics…" → Zapatilla), para el mensaje al cadete
+  const TIPOS_PRODUCTO=[
+    [/\bzapatill/,'Zapatilla'],[/\bbotin|\bbotines/,'Botín'],[/\bpelota/,'Pelota'],[/\bojota/,'Ojota'],[/\bsandalia/,'Sandalia'],
+    [/\bchancla/,'Chancla'],[/\bbota\b|\bbotas\b/,'Bota'],[/\bmedia\b|\bmedias\b|\bsoquete/,'Medias'],[/\bremera/,'Remera'],
+    [/\bcamiseta/,'Camiseta'],[/\bmusculosa/,'Musculosa'],[/\bbuzo/,'Buzo'],[/\bcampera/,'Campera'],[/\bchaleco/,'Chaleco'],
+    [/\bshort/,'Short'],[/\bbermuda/,'Bermuda'],[/\bcalza/,'Calza'],[/\bpantalon|\bjogging|\bjogger/,'Pantalón'],[/\bpollera|\bfalda/,'Pollera'],
+    [/\btop\b|\bcorpiño|\bcorpino/,'Top'],[/\bmochila/,'Mochila'],[/\bbolso|\braquetero|\bpaletero/,'Bolso'],[/\bgorra|\bvisera/,'Gorra'],
+    [/\bgorro/,'Gorro'],[/\braqueta/,'Raqueta'],[/\bpaleta/,'Paleta'],[/\bcanillera/,'Canilleras'],[/\bguante/,'Guantes'],
+    [/\bbotella|\bbotell[oó]n|\bvaso\b/,'Botella'],[/\bgrip\b|\bovergrip|\bcubre ?grip/,'Grip'],[/\bencordado|\bcuerda/,'Encordado'],
+    [/\bmuñequera|\bmunequera|\bvincha|\bcintillo/,'Muñequera'],[/\bplantilla/,'Plantillas'],[/\bcordon/,'Cordones'],[/\binflador/,'Inflador'],
+    [/\bmalla/,'Malla'],[/\bsueco|\bcrocs?\b|\bcrocband/,'Sueco'],[/\bhavaianas|\bhawaianas|\bchinela/,'Ojota'],[/\brompeviento/,'Rompeviento'],
+    [/\bchomba/,'Chomba'],[/\bpalo\b|\bpalos\b/,'Palo'],[/\bantiparra/,'Antiparras'],[/\brodillera/,'Rodillera'],[/\baleta/,'Aletas'],
+    [/\bpechera/,'Pechera'],[/\bsudadera/,'Sudadera'],[/\bpancha/,'Pancha'],[/\btraje de ba/,'Traje de baño'],[/\bboxer/,'Boxer'],
+    [/\bcapri\b/,'Calza'],[/\bconjunto/,'Conjunto'],[/\bbocha/,'Bocha'],[/\breloj/,'Reloj'],[/\btermo\b/,'Termo'],
+  ];
+  function planillaTipoProducto(titulo){
+    const t=String(titulo||'').toLowerCase();
+    if(!t.trim())return '';
+    let mejor=null;
+    for(const [re,nombre] of TIPOS_PRODUCTO){const m=t.match(re);if(m&&(!mejor||m.index<mejor.i))mejor={i:m.index,nombre};}
+    if(mejor)return mejor.nombre;
+    const w=String(titulo).trim().split(/\s+/)[0]||'';
+    return w?w[0].toUpperCase()+w.slice(1).toLowerCase():'';
+  }
+  // Todos los productos del mismo envío: "Zapatilla", "Zapatilla x2", "Zapatilla + Medias"
+  function planillaTiposEnvio(r){
+    const filas=r.shipmentId?planillaData.concat(listasData).filter(x=>x.shipmentId===r.shipmentId):[r];
+    const vistos=new Set(),cant={},orden=[];
+    filas.forEach(x=>{if(vistos.has(x.id))return;vistos.add(x.id);const t=planillaTipoProducto(x.titulo);if(!t)return;if(!(t in cant)){cant[t]=0;orden.push(t);}cant[t]+=Number(x.unidades)||1;});
+    return orden.map(t=>cant[t]>1?`${t} x${cant[t]}`:t).join(' + ');
+  }
+  function planillaTextoDestino(a,tipo){
     const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
     const lineas=[];
     if(a.calle||zona)lineas.push(`📍 ${a.calle?`*${String(a.calle).replace(/\*/g,'')}*`:''}${a.calle&&zona?' · ':''}${zona}`);
+    if(tipo)lineas.push(`📦 Producto: ${tipo}`);
     if(a.referencia)lineas.push(`📝 Referencia: ${a.referencia}`);
     if(a.recibe)lineas.push(`👤 Recibe: ${a.recibe}`);
     return lineas.join('\n');
@@ -636,7 +668,7 @@
   window.planillaCopiarCalle=async function(id,btn){
     const r=planillaData.concat(listasData).find(x=>x.id===id);
     const a=r&&r.despacho&&r.despacho.destino;
-    const txt=a?planillaTextoDestino(a):'';
+    const txt=a?planillaTextoDestino(a,planillaTiposEnvio(r)):'';
     if(!txt)return;
     let ok=false;
     try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){
@@ -895,7 +927,7 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.tipo = planillaTipoProducto; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
   }
 
   window.Planilla = {
@@ -906,6 +938,6 @@
     despachadas: () => despachadasData,
     // Al abrir la pestaña: se refresca solo, pero no más de una vez por minuto (cada refresco son 3-4 consultas a MeLi)
     refrescar(forzar) { if (!API.actualizar || !D || !D.usuario()) return; if (!forzar && Date.now() - ultimaAct < 60000) return; API.actualizar({ auto: true }); },
-    _test: { cargarFotos: () => API.cargarFotos(), cargarDespachos: () => API.cargarDespachos(), etiquetas: (ships) => API.etiquetas(ships), get seleccion() { return API.seleccion(); }, color: v => API.color(v), sinColor: v => API.sinColor(v), escucharEstacion: () => API.escucharEstacion(), procesarCola: (c) => { API.setCola(c); return API.procesarCola(); }, guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
+    _test: { cargarFotos: () => API.cargarFotos(), cargarDespachos: () => API.cargarDespachos(), etiquetas: (ships) => API.etiquetas(ships), get seleccion() { return API.seleccion(); }, color: v => API.color(v), tipo: t => API.tipo(t), sinColor: v => API.sinColor(v), escucharEstacion: () => API.escucharEstacion(), procesarCola: (c) => { API.setCola(c); return API.procesarCola(); }, guardarCon(f) { API.guardar = f; }, get listas() { return listasData; }, set listas(v) { listasData = v; }, get despachadas() { return despachadasData; }, set despachadas(v) { despachadasData = v; }, get data() { return planillaData; }, set data(v) { planillaData = v; }, filtradas: (...a) => API.filtradas(...a), ordenar: (...a) => API.ordenar(...a) },
   };
 })();

@@ -23,7 +23,7 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
       Planilla._test.guardarCon(async () => {});
       const base = { unidades: 1, deposito: 'Soler', sector: 'S1', sinUbicar: false, depIds: ['d'], checked: false, ventaId: '200' };
       Planilla._test.data = [
-        { ...base, id: 'a', sku: 'A', titulo: 'Flex sin dirección todavía', shipmentId: 'S1', despacho: { logistic_type: 'self_service', expected_date: null } },
+        { ...base, id: 'a', sku: 'A', titulo: 'Zapatilla Asics Gel Kayano (Flex sin dirección todavía)', shipmentId: 'S1', despacho: { logistic_type: 'self_service', expected_date: null } },
         { ...base, id: 'b', sku: 'B', titulo: 'Colecta', shipmentId: 'S2', despacho: { logistic_type: 'cross_docking', expected_date: null } },
       ];
       await Planilla._test.cargarDespachos();
@@ -46,8 +46,19 @@ test('Planilla: los Flex muestran la dirección de entrega (solo los Flex, pedid
     assert.match(r.texto, /Timbre 3B/); assert.match(r.texto, /Recibe: Juan P/);
     assert.match(r.html, /1234 &lt;b&gt;/, 'escapa lo que escribe el comprador');
     assert.equal(r.link, 'https://www.google.com/maps/search/?api=1&query=-34.6%2C-58.4');
-    assert.equal(r.copiado, '📍 *Av. Rivadavia 1234 <b>* · Flores, Capital Federal, CP 1406\n📝 Referencia: Timbre 3B\n👤 Recibe: Juan P', 'copia como se ve, con la calle en negrita para WhatsApp');
+    assert.equal(r.copiado, '📍 *Av. Rivadavia 1234 <b>* · Flores, Capital Federal, CP 1406\n📦 Producto: Zapatilla\n📝 Referencia: Timbre 3B\n👤 Recibe: Juan P', 'copia como se ve, con la calle en negrita para WhatsApp');
     assert.equal(r.btnTxt, '✓ Copiado');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
+
+test('Planilla Flex: tipo de producto a partir del título de MeLi', async () => {
+  const { page, errores, cerrar } = await abrirApp();
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
+    await page.evaluate(() => iniciarPlanilla());
+    const r = await page.evaluate(() => ['Zapatillas Nike Pegasus 41 Hombre', 'Botines Adidas Predator Club FxG', 'Pelota De Fútbol Penalty', 'Ojotas Havaianas Top', 'Tubo De Pelotas Wilson x3', 'Medias Nike Pack x3', 'Mochila Asics', 'Raqueta Babolat Pure Drive', 'Combo Zapatilla + Medias', 'Termo Stanley', 'Crocs Classic Clog', 'Malla Enteriza Speedo', 'Antiparras Speedo', ''].map(t => Planilla._test.tipo(t)));
+    assert.deepEqual(r, ['Zapatilla', 'Botín', 'Pelota', 'Ojota', 'Pelota', 'Medias', 'Mochila', 'Raqueta', 'Zapatilla', 'Termo', 'Sueco', 'Malla', 'Antiparras', '']);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
