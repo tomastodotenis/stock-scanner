@@ -751,6 +751,11 @@
         <button class="btn btn-danger btn-sm" id="btnClear" onclick="requireAdmin(limpiarStock)">🗑 Limpiar</button>
       </div>
       <div style="display:flex;gap:8px;">
+        <select id="depFilter" class="inp" style="flex:1;" onchange="stockFiltrarDep(this.value)" title="Ver el stock de un solo depósito">
+          <option value="">Todos los depósitos</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;">
         <select id="genFilter" class="inp" style="flex:1;" onchange="filterGen=this.value;renderStock()">
           <option value="">Todos los géneros</option>
           <option value="hombre">👨 Hombre</option>
@@ -1624,7 +1629,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121503';
+const APP_BUILD = '2026121504';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -3097,6 +3102,7 @@ function actualizarTalleFilter(talles){
 }
 function renderStock(){
   const list=document.getElementById('stockList');
+  {const df=document.getElementById('depFilter');if(df&&df.options.length<=1&&Object.keys(depositos).length)updateSecSelects();if(df&&df.value!==(filterDep||''))df.value=filterDep||'';}
   const seen=new Set(),rendered=[],tallesHay=new Set();
   const depToShow=filterDep||null;
   // Unión de todas las claves con stock>0 en algún depósito
@@ -3433,8 +3439,16 @@ function updateSecSelects(){
   const sf=document.getElementById('secFilter');if(sf)sf.innerHTML='<option value="">Todos los sectores</option>'+optsFiltro;
   // Dep filter
   const depOpts=Object.values(depositos).map(d=>`<option value="${d.id}"${filterDep===d.id?' selected':''}>${d.nombre}</option>`).join('');
-  const df=document.getElementById('depFilter');if(df)df.innerHTML='<option value="">Todos los depósitos</option>'+depOpts;
+  const df=document.getElementById('depFilter');if(df){df.innerHTML='<option value="">Todos los depósitos</option>'+depOpts;df.value=filterDep||'';}
 }
+// Filtro de depósito del Stock (Local, Soler…): muestra solo lo que hay en ese depósito, con su sector
+window.stockFiltrarDep=function(depId){
+  filterDep=depId&&depositos[depId]?depId:'';
+  // un sector de otro depósito ya no aplica
+  if(filterSec&&filterDep&&!(sectoresDB[filterDep]||{})[filterSec])filterSec='';
+  if(typeof pasActualizarChip==='function')pasActualizarChip();
+  updateSecSelects();renderStock();
+};
 let secListOpen=false;
 window.toggleSecList=function(){
   secListOpen=!secListOpen;

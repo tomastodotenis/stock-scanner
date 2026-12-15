@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { abrirApp } from './harness.mjs';
 
-test('Stock: sin selectores de depósito/sector, cada producto muestra su sector (en cada depósito) y escanear un sector filtra con "Quitar"', async () => {
+test('Stock: sin selector de sector (el de depósito volvió a pedido), cada producto muestra su sector (en cada depósito) y escanear un sector filtra con "Quitar"', async () => {
   const { page, errores, cerrar } = await abrirApp({});
   try {
     const r = await page.evaluate(() => {
-      const out = { sinSelectores: !document.getElementById('depFilter') && !document.getElementById('secFilter') };
+      const out = { sinSelectores: !document.getElementById('secFilter') };
       depositos = { d1: { id: 'd1', nombre: 'Soler' }, d2: { id: 'd2', nombre: 'Salón' } };
       depActivo = 'd1';
       sectoresDB = { d1: { s1: { id: 's1', nombre: 'A1-01', codigo: 'SEC-A101' }, s2: { id: 's2', nombre: 'B2-03', codigo: 'SEC-B203' } }, d2: { s9: { id: 's9', nombre: 'VIDRIERA', codigo: 'SEC-VID' } } };
