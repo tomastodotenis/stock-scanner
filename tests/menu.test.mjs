@@ -105,9 +105,12 @@ test('El menú por grupos se arma apenas aparece la app, antes de esperar los da
   const html = readFileSync(resolve(raiz, 'index.html'), 'utf8');
   const mostrar = html.indexOf("sh.style.display='flex';");
   const menu = html.indexOf('iniciarMenu();', mostrar);
-  const datos = html.indexOf('await fbLoadProfile();', mostrar);
+  const datos = html.indexOf('await pDatos;', mostrar);
   assert.ok(mostrar > 0 && menu > mostrar && datos > 0, 'están las tres partes');
-  assert.ok(menu < datos, 'iniciarMenu() va antes de cargar el perfil y los datos');
+  assert.ok(menu < datos, 'iniciarMenu() va antes de esperar el perfil y los datos');
+  // los datos se piden antes (en paralelo), pero se dibujan recién cuando el menú está armado
+  assert.ok(html.indexOf('shellListo();', menu) > menu, 'avisa que el menú ya está');
+  assert.match(html, /if\(window\._shellListo\)await window\._shellListo;[^\n]*\n\s*updateHeader\(\);renderDepositos\(\)/);
 });
 
 test('Menú: el admin elige qué pestañas ve cada usuario (y eso manda sobre la configuración del aparato)', async () => {

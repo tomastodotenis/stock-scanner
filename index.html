@@ -1624,7 +1624,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121501';
+const APP_BUILD = '2026121503';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -1953,6 +1953,18 @@ function fbListenAuditoria(){
 async function fbLoad(){
   try{
     const{db,doc,getDoc}=fb();
+    // Para que la app arranque más rápido, todo se pide a la vez en lugar de uno atrás del otro.
+    // Si algo falla, la carga se corta igual que antes (no se inventan datos vacíos que después se puedan guardar).
+    const pedir=(c,id)=>{const p=getDoc(doc(db,c,id));p.catch(()=>{});return p;};
+    const pEmp=pedir('config','empleados'),pAlertas=pedir('config','alertas');
+    const pMeli=fbLoadMeliConfig();
+    const pCat=(async()=>{
+      try{
+        let c=await idbGet('ss_catalog');
+        if(!c){const lc=localStorage.getItem('ss_catalog');if(lc){c=JSON.parse(lc);await idbSet('ss_catalog',c);localStorage.removeItem('ss_catalog');}}
+        return c||null;
+      }catch(e){console.error(e);return null;}
+    })();
     // Load depositos
     const dd=await getDoc(doc(db,'config','depositos'));
     if(dd.exists())depositos=dd.data().depositos||{};
@@ -1967,27 +1979,25 @@ async function fbLoad(){
     // Set depActivo from localStorage or default to first
     const savedDep=localStorage.getItem('ss_depActivo');
     depActivo=savedDep&&depositos[savedDep]?savedDep:Object.keys(depositos)[0];
-    // Load stock for ALL depots
-    for(const depId of Object.keys(depositos)){
-      const ss=await getDoc(doc(db,'stock',depId));
+    // Load stock, sectores y mapa de TODOS los depósitos, todo junto
+    const ids=Object.keys(depositos);
+    const porDep=await Promise.all(ids.map(depId=>Promise.all([pedir('stock',depId),pedir('config','sectores_'+depId),pedir('config','mapa_'+depId)])));
+    ids.forEach((depId,i)=>{
+      const[ss,sc,mc]=porDep[i];
       if(ss.exists()){delete stockBase[depId];aplicarStockServidor(depId,ss.data());}
       else{stockDB[depId]={};sectorMapDB[depId]={};stockBase[depId]={};sectorBase[depId]={};}
-      const sc=await getDoc(doc(db,'config','sectores_'+depId));
       if(sc.exists()){sectoresDB[depId]=sc.data().sectores||{};{const d0=sc.data();sectorUnicoDB[depId]=Array.isArray(d0.unicos)?d0.unicos:(d0.unico?[d0.unico]:[]);}}
       else sectoresDB[depId]={};
-      const mc=await getDoc(doc(db,'config','mapa_'+depId));
       mapaDB[depId]=(mc.exists()&&Array.isArray(mc.data().modulos))?mc.data().modulos:[];
-    }
-    const ec=await getDoc(doc(db,'config','empleados'));
+    });
+    const ec=await pEmp;
     if(ec.exists())empleados=ec.data().empleados||{};
-    try{
-      let c=await idbGet('ss_catalog');
-      if(!c){const lc=localStorage.getItem('ss_catalog');if(lc){c=JSON.parse(lc);await idbSet('ss_catalog',c);localStorage.removeItem('ss_catalog');}}
-      if(c)catalog=c;
-    }catch(e){console.error(e);}
-    const ac=await getDoc(doc(db,'config','alertas'));
+    const c=await pCat;
+    if(c)catalog=c;
+    const ac=await pAlertas;
     if(ac.exists())alertasConfig={...alertasConfig,...ac.data()};
-    await fbLoadMeliConfig();
+    await pMeli;
+    if(window._shellListo)await window._shellListo; // se dibuja después de armar el menú
     updateHeader();renderDepositos();renderSectores();updateSecSelects();renderStock();renderEmpleados();
     updateDepActivoBadge();
   }catch(e){console.error(e);}
@@ -2192,15 +2202,19 @@ window.addEventListener('DOMContentLoaded',()=>{
           localStorage.removeItem('ss_displayName');localStorage.removeItem('ss_operador');localStorage.removeItem('ss_compartido');
         }
         localStorage.setItem('ss_lastUid', user.uid);
-        // Control de acceso: si hay lista de cuentas habilitadas y esta no está, no entra
-        const acc=await accesoCargar();
+        // Control de acceso: si hay lista de cuentas habilitadas y esta no está, no entra.
+        // Mientras se revisa, ya se empiezan a pedir el perfil y los datos (si no tiene acceso, Firebase igual no se los da).
+        let shellListo;window._shellListo=new Promise(r=>{shellListo=r;});
+        const pAcc=accesoCargar();
+        const pDatos=Promise.all([fbLoadProfile(),fbLoad()]);pDatos.catch(()=>{});
+        const acc=await pAcc;
         if(acc&&!accesoTiene(acc,user.email)){sinAcceso();return;}
         document.getElementById('loginScreen').style.display='none';
         const sh=document.getElementById('appShell');sh.style.display='flex';
         iniciarMenu(); // el menú por grupos se arma ya, antes de cargar los datos (si no, se ve un instante el menú viejo)
+        shellListo(); // recién ahora los datos que ya llegaron se dibujan
         updateDisplayName();
-        await fbLoadProfile();
-        await fbLoad();fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();fbListenPermisos();
+        await pDatos;fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();fbListenPermisos();
         // Auto-sync catalog every 30 minutes
         autoSyncCatalog();
         startPresence();
@@ -4624,7 +4638,8 @@ window.accesoActivar=async function(){
   await accesoGuardar({emails:mails,admins:[yo]},'🔐 Control de acceso activado');
 };
 window.accesoCambiar=async function(email,dar){
-  if(!isAdmin||!accesoDB)return;
+  if(!isAdmin){showToast('Entrá en modo Admin (con el PIN) para habilitar cuentas','err');return;}
+  if(!accesoDB){showToast('Todavía no cargó la lista de acceso, probá de nuevo en un momento','err');return;}
   const e=accesoNorm(email);if(!e)return;
   if(!dar&&e===accesoEmail()){showToast('No te podés sacar el acceso a vos mismo','err');return;}
   const emails=new Set((accesoDB.emails||[]).map(accesoNorm)),admins=new Set((accesoDB.admins||[]).map(accesoNorm));
@@ -4654,6 +4669,16 @@ window.accesoCambiarPin=async function(){
   if(prompt('Repetí el PIN nuevo:')!==nuevo){showToast('No coinciden','err');return;}
   await accesoGuardar({pinAdmin:await hashPinAdmin(nuevo)},'🔐 PIN de admin cambiado');
 };
+// La lista de usuarios se vuelve a dibujar sola (cada vez que alguien se conecta): se conserva lo que estabas escribiendo
+function accesoPintarCard(){
+  const ac=document.getElementById('accCard');if(!ac)return;
+  const inp=document.getElementById('accNuevo');
+  const valor=inp?inp.value:'',foco=!!inp&&document.activeElement===inp,sel=foco?[inp.selectionStart,inp.selectionEnd]:null;
+  ac.innerHTML=accesoCardHTML();
+  const n=document.getElementById('accNuevo');
+  if(n&&valor){n.value=valor;}
+  if(n&&foco){n.focus();try{n.setSelectionRange(sel[0],sel[1]);}catch(e){}}
+}
 function accesoCardHTML(){
   if(!isAdmin)return'';
   const a=accesoDB;
@@ -4668,7 +4693,7 @@ function accesoCardHTML(){
   return`<div class="card">
     <h3 style="font-size:.85rem;font-weight:700;margin-bottom:6px;">🔐 Control de acceso: activado</h3>
     <div style="font-size:.78rem;color:var(--muted);margin-bottom:8px;">Solo entran las ${(a.emails||[]).length} cuentas habilitadas. Administradores: ${(a.admins||[]).map(escHtml).join(', ')||'—'}.</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><input class="inp" id="accNuevo" type="email" placeholder="mail de una cuenta nueva" style="flex:1;min-width:180px;"><button class="btn btn-primary btn-sm" onclick="accesoAgregar()">➕ Habilitar</button></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><input class="inp" id="accNuevo" type="email" placeholder="mail de una cuenta nueva" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter')accesoAgregar()"><button class="btn btn-primary btn-sm" onclick="accesoAgregar()">➕ Habilitar</button></div>
     ${pendientes.length?`<div style="font-size:.74rem;color:var(--muted);margin-bottom:8px;">Habilitadas que todavía no entraron: ${pendientes.map(e=>`${escHtml(e)} <a href="#" onclick="accesoCambiar('${escHtml(e)}',false);return false;" title="Quitar">✕</a>`).join(' · ')}</div>`:''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pinBtn}</div></div>`;
 }
@@ -4724,7 +4749,7 @@ function renderUsuariosApp(recargar){
   const autorizados=new Set(Object.values(empleados).flatMap(e=>usrCuentasDe(e.nombre).map(u=>u.uid)));
   const lista=usrPerfiles.slice().sort((a,b)=>(enLinea(b)-enLinea(a))||usrUltimaVez(b).localeCompare(usrUltimaVez(a))||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
   const on=lista.filter(enLinea).length;
-  const ac=document.getElementById('accCard');if(ac)ac.innerHTML=accesoCardHTML();
+  accesoPintarCard();
   if(c)c.textContent=`${lista.length}${on?` · 🟢 ${on} en línea`:''}`;
   if(!lista.length){l.innerHTML='<div class="empty"><div class="icon">📱</div><p>Todavía no hay usuarios registrados.</p></div>';return;}
   l.innerHTML=lista.map(u=>{

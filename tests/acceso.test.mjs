@@ -93,3 +93,32 @@ test('Acceso: en Usuarios el admin activa el control y da o saca acceso por cuen
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Acceso: lo que escribís para habilitar una cuenta no se borra cuando la lista se vuelve a dibujar', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(async () => {
+      let card = document.getElementById('accCard');
+      if (!card) { document.body.insertAdjacentHTML('beforeend', '<div id="accCard"></div>'); card = document.getElementById('accCard'); }
+      document.body.appendChild(card); card.style.display = 'block'; // a la vista, para poder escribir
+      isAdmin = true; usrPerfiles = [];
+      accesoDB = { emails: ['yo@tt.com'], admins: ['yo@tt.com'], pinAdmin: 'x' };
+      currentUser = { uid: 'U', email: 'yo@tt.com' };
+      accesoPintarCard();
+      const inp = document.getElementById('accNuevo');
+      inp.focus(); inp.value = 'nuevo@tt.com';
+      accesoPintarCard(); // llega una actualización de "en línea" mientras escribe
+      const n = document.getElementById('accNuevo');
+      const out = { valor: n.value, foco: document.activeElement === n };
+      // sin modo admin avisa en vez de no hacer nada
+      const toasts = []; window.showToast = (m) => toasts.push(m);
+      isAdmin = false; await accesoCambiar('otro@tt.com', true);
+      out.toast = toasts[0];
+      return out;
+    });
+    assert.equal(r.valor, 'nuevo@tt.com');
+    assert.equal(r.foco, true);
+    assert.match(r.toast, /modo Admin/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
