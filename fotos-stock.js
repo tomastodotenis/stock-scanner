@@ -4,7 +4,8 @@
 // (14 días; las que no tienen publicación, 1 día) para no volver a pedirlas cada vez que se abre Stock.
 (function () {
   'use strict';
-  const LS = 'ss_fotos_sku';
+  const LS = 'ss_fotos_sku2'; // (v2: se descartan las "sin publicación" guardadas por error el 16/12)
+  try { localStorage.removeItem('ss_fotos_sku'); } catch (e) {}
   const VENCE_OK = 14 * 864e5, VENCE_SIN = 864e5, TANDA = 40;
   let H = { worker: () => '', esc: s => String(s == null ? '' : s) };
   let cache = {}; // sku -> {f, g, t}

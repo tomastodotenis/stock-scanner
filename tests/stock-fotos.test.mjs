@@ -10,7 +10,7 @@ test('Stock: muestra la foto de MeLi de cada producto (se pide por SKU, de a tan
   try {
     await page.addScriptTag({ path: resolve(raiz, 'fotos-stock.js') });
     const r = await page.evaluate(async () => {
-      localStorage.removeItem('ss_fotos_sku');
+      localStorage.removeItem('ss_fotos_sku2');
       const pedidos = [];
       window.fetch = async (u) => {
         u = String(u); pedidos.push(u);
@@ -56,7 +56,7 @@ test('Stock: tocar el título abre la publicación de MeLi', async () => {
   try {
     await page.addScriptTag({ path: resolve(raiz, 'fotos-stock.js') });
     const r = await page.evaluate(async () => {
-      localStorage.removeItem('ss_fotos_sku');
+      localStorage.removeItem('ss_fotos_sku2');
       const abiertas = []; window.open = (u) => { const w = { location: { href: u }, close() { w.cerrada = true; } }; abiertas.push(w); return w; };
       const toasts = []; window.showToast = (m) => toasts.push(m);
       window.fetch = async (u) => new Response(JSON.stringify({ fotos: String(u).includes('Z1')
