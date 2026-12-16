@@ -18,6 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=20" defer></script>
+  <script src="fotos-stock.js?v=1" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
@@ -261,6 +262,9 @@
     #planillaList .rqty::before{content:none;} /* en Planilla el ✓ confundía: parecía "ya juntado" */
     .alert-badge::before{content:"▲";font-size:.6rem;}
     .stbl-row{min-height:48px;}
+    .stk-prod{display:flex;gap:9px;align-items:center;min-width:0;}
+    .sf{flex:none;width:46px;height:46px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in;}
+    .sf-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(0,0,0,.04));cursor:default;opacity:.55;}
     .stk{grid-template-columns:minmax(0,1fr) 128px 56px 84px 124px;column-gap:8px;}
     .stk>*{min-width:0;}
     .stk .rsec{white-space:nowrap;}
@@ -1629,7 +1633,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121504';
+const APP_BUILD = '2026121601';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -3102,6 +3106,7 @@ function actualizarTalleFilter(talles){
 }
 function renderStock(){
   const list=document.getElementById('stockList');
+  if(window.FotosStock&&!window._fotosStockIni){window._fotosStockIni=1;window.FotosStock.iniciar({worker:()=>MELI_WORKER_URL,esc:escHtml});}
   {const df=document.getElementById('depFilter');if(df&&df.options.length<=1&&Object.keys(depositos).length)updateSecSelects();if(df&&df.value!==(filterDep||''))df.value=filterDep||'';}
   const seen=new Set(),rendered=[],tallesHay=new Set();
   const depToShow=filterDep||null;
@@ -3164,18 +3169,19 @@ function renderStock(){
     const promoBadge=getPromoBadge(entry.name);
     const alertBadges=getAlertBadges(key,entry.name,qty);
     return`<div class="stbl-row stk">
-      <div>
+      <div class="stk-prod">${window.FotosStock&&!entry._fallback?window.FotosStock.html(entry.sku):''}<div style="min-width:0;">
         <div class="rname">${entry.name}</div>
         <div class="rsku">${entry.sku||''}${depDetail?' · '+depDetail:''}</div>
         ${alertBadges?`<div style="margin-top:3px;">${alertBadges}</div>`:''}
         ${promoBadge?`<div style="margin-top:2px;">${promoBadge}</div>`:''}
-      </div>
+      </div></div>
       <div class="rsec"${secId&&secs[secId]?` data-ir-mapa="1" onclick="stockIrAlMapa('${secDep}','${secId}')" style="cursor:pointer;text-decoration:underline;" title="Ver en el mapa"`:''}>${sn}${secId&&secs[secId]?' 🗺️':''}</div>
       <div class="rtalle">${entry.talle||'—'}</div>
       <div class="rqty${qty===0?' zero':''}">${qty}</div>
       <div class="rcode">${entry.barcode||entry.sku||'—'}</div>
     </div>`;
   }).join('');
+  if(window.FotosStock)window.FotosStock.observar(list);
   if(colaSinCatalogo.length)resolverSinCatalogo();
 }
 function renderUltMovs(){

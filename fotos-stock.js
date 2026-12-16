@@ -1,0 +1,108 @@
+// Fotos de los productos en la pantalla Stock.
+// La foto sale de la publicación de MeLi del SKU (la de la variante/color si tiene), vía el Worker (/fotos/sku).
+// Se piden solo las de las filas que aparecen en pantalla, de a tandas de 40, y quedan guardadas en el aparato
+// (14 días; las que no tienen publicación, 1 día) para no volver a pedirlas cada vez que se abre Stock.
+(function () {
+  'use strict';
+  const LS = 'ss_fotos_sku';
+  const VENCE_OK = 14 * 864e5, VENCE_SIN = 864e5, TANDA = 40;
+  let H = { worker: () => '', esc: s => String(s == null ? '' : s) };
+  let cache = {}; // sku -> {f, g, t}
+  try { cache = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { cache = {}; }
+  let guardarT = null;
+  function guardar() {
+    clearTimeout(guardarT);
+    guardarT = setTimeout(() => {
+      try {
+        const ahora = Date.now();
+        for (const [k, v] of Object.entries(cache)) if (!v || ahora - v.t > (v.f ? VENCE_OK : VENCE_SIN)) delete cache[k];
+        localStorage.setItem(LS, JSON.stringify(cache));
+      } catch (e) { /* sin lugar: se sigue con lo que hay en memoria */ }
+    }, 800);
+  }
+  function vigente(sku) {
+    const v = cache[sku];
+    if (!v) return null;
+    if (Date.now() - v.t > (v.f ? VENCE_OK : VENCE_SIN)) return null;
+    return v;
+  }
+  const attr = s => H.esc(s).replace(/"/g, '&quot;');
+
+  // HTML de la foto de una fila. Si todavía no se sabe, queda un lugar "pendiente" que se completa al verse.
+  function html(sku) {
+    if (!sku) return '<span class="sf sf-vacia">📦</span>';
+    const v = vigente(sku);
+    if (v && v.f) return `<img class="sf" src="${attr(v.f)}" data-sku="${attr(sku)}" alt="" loading="lazy" onclick="FotosStock.ver(this)" onerror="FotosStock.error(this)" title="Tocá para agrandar">`;
+    if (v) return '<span class="sf sf-vacia" title="Sin foto en MeLi">📦</span>';
+    return `<span class="sf sf-vacia sf-pend" data-sku="${attr(sku)}">📦</span>`;
+  }
+
+  // Pedidos al Worker
+  const cola = new Set(), enCurso = new Set(), intentos = {};
+  let flushT = null;
+  function pedir(sku) {
+    if (!sku || enCurso.has(sku) || vigente(sku)) return;
+    if ((intentos[sku] || 0) >= 3) return;
+    cola.add(sku);
+    clearTimeout(flushT); flushT = setTimeout(flush, 250);
+  }
+  async function flush() {
+    const base = H.worker(); if (!base || !cola.size) return;
+    const lote = [...cola].slice(0, TANDA); lote.forEach(s => { cola.delete(s); enCurso.add(s); intentos[s] = (intentos[s] || 0) + 1; });
+    try {
+      const r = await fetch(`${base}/fotos/sku?skus=${lote.map(encodeURIComponent).join(',')}`);
+      const d = r.ok ? await r.json() : null;
+      const fotos = (d && d.fotos) || {};
+      const ahora = Date.now();
+      for (const sku of lote) {
+        const f = fotos[sku];
+        if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', t: ahora }; pintar(sku); }
+      }
+      guardar();
+    } catch (e) { /* se reintenta cuando la fila vuelva a verse */ }
+    finally {
+      lote.forEach(s => enCurso.delete(s));
+      if (cola.size) flushT = setTimeout(flush, 150);
+    }
+  }
+  function pintar(sku) {
+    document.querySelectorAll('.sf-pend').forEach(el => {
+      if (el.getAttribute('data-sku') !== sku) return;
+      el.outerHTML = html(sku);
+    });
+  }
+
+  // Se piden solo las que están (o están por estar) a la vista
+  let obs = null;
+  function observar(cont) {
+    if (!cont) return;
+    const pend = cont.querySelectorAll('.sf-pend');
+    if (!pend.length) return;
+    if (!('IntersectionObserver' in window)) { pend.forEach(el => pedir(el.getAttribute('data-sku'))); return; }
+    if (!obs) obs = new IntersectionObserver(ents => {
+      ents.forEach(e => { if (e.isIntersecting) { obs.unobserve(e.target); pedir(e.target.getAttribute('data-sku')); } });
+    }, { rootMargin: '400px 0px' });
+    pend.forEach(el => obs.observe(el));
+  }
+
+  function ver(img) {
+    const sku = img.getAttribute('data-sku'), v = cache[sku] || {};
+    const fila = img.closest('.stbl-row'), nombre = fila && fila.querySelector('.rname') ? fila.querySelector('.rname').textContent : '';
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px;cursor:zoom-out;';
+    const g = document.createElement('img'); g.src = v.g || img.src; g.alt = '';
+    g.style.cssText = 'max-width:100%;max-height:78vh;border-radius:10px;background:#fff;object-fit:contain;';
+    const t = document.createElement('div'); t.style.cssText = 'color:#fff;font-size:.9rem;text-align:center;max-width:600px;';
+    t.textContent = nombre + (sku ? ' · ' + sku : '');
+    ov.append(g, t); ov.onclick = () => ov.remove(); document.body.appendChild(ov);
+  }
+  // Si la miniatura no carga, prueba con la grande; si tampoco, queda la caja
+  function error(img) {
+    const v = cache[img.getAttribute('data-sku')] || {};
+    if (v.g && img.src !== v.g && !img.dataset.prob) { img.dataset.prob = '1'; img.src = v.g; return; }
+    const s = document.createElement('span'); s.className = 'sf sf-vacia'; s.textContent = '📦'; img.replaceWith(s);
+  }
+
+  function iniciar(h) { H = Object.assign(H, h || {}); }
+  window.FotosStock = { iniciar, html, observar, ver, error, _test: { get cache() { return cache; }, flush } };
+})();
