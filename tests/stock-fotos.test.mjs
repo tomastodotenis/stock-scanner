@@ -50,3 +50,33 @@ test('Stock: muestra la foto de MeLi de cada producto (se pide por SKU, de a tan
     assert.deepEqual(errores.filter(e => !/z1-I\.jpg|ERR_NAME|net::/.test(e)), []);
   } finally { await cerrar(); }
 });
+
+test('Stock: tocar el título abre la publicación de MeLi', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'fotos-stock.js') });
+    const r = await page.evaluate(async () => {
+      localStorage.removeItem('ss_fotos_sku');
+      const abiertas = []; window.open = (u) => { const w = { location: { href: u }, close() { w.cerrada = true; } }; abiertas.push(w); return w; };
+      const toasts = []; window.showToast = (m) => toasts.push(m);
+      window.fetch = async (u) => new Response(JSON.stringify({ fotos: String(u).includes('Z1')
+        ? { Z1: { foto: '', grande: '', link: 'https://articulo.mercadolibre.com.ar/MLA-1-zapa' } }
+        : { Z9: { foto: '', grande: '', sinPublicacion: true } } }));
+      depositos = { d1: { id: 'd1', nombre: 'Soler' } }; depActivo = 'd1';
+      catalog = { A: { name: 'Zapatilla Uno', sku: 'Z1', canonical: 'A' }, B: { name: 'Remera', sku: 'Z9', canonical: 'B' } };
+      stockDB = { d1: { A: 1, B: 1 } }; sectorMapDB = { d1: {} }; sectoresDB = { d1: {} };
+      filterDep = ''; searchQuery = '';
+      renderStock();
+      const t = [...document.querySelectorAll('#stockList .rname-link')].find(e => e.textContent === 'Zapatilla Uno');
+      t.click(); await new Promise(res => setTimeout(res, 200));
+      const t2 = [...document.querySelectorAll('#stockList .rname-link')].find(e => e.textContent === 'Remera');
+      t2.click(); await new Promise(res => setTimeout(res, 200));
+      // la segunda vez ya sabe la dirección: abre directo
+      t.click();
+      return { abiertas: abiertas.map(w => [w.location.href, !!w.cerrada]), toasts };
+    });
+    assert.deepEqual(r.abiertas, [['https://articulo.mercadolibre.com.ar/MLA-1-zapa', false], ['', true], ['https://articulo.mercadolibre.com.ar/MLA-1-zapa', false]]);
+    assert.match(r.toasts[0], /no tiene publicación/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

@@ -45,7 +45,7 @@ test('Acceso: el Worker recibe la sesi√≥n de la app en cada consulta (y los dem√
       await fetch(MELI_WORKER_URL + '/preguntas/app', { headers: { authorization: 'Bearer PROPIO' } });
       await fetch(ODOO_WORKER_URL + '/count');
     });
-    assert.deepEqual(hdrs, [['meli', 'Bearer TOKEN'], ['meli', 'Bearer PROPIO'], ['odoo', '']]);
+    assert.deepEqual(hdrs, [['meli', 'Bearer TOKEN'], ['meli', 'Bearer PROPIO'], ['odoo', 'Bearer TOKEN']]);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });

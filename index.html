@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=20" defer></script>
-  <script src="fotos-stock.js?v=1" defer></script>
+  <script src="fotos-stock.js?v=2" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=4" defer></script>
@@ -262,6 +262,7 @@
     #planillaList .rqty::before{content:none;} /* en Planilla el ✓ confundía: parecía "ya juntado" */
     .alert-badge::before{content:"▲";font-size:.6rem;}
     .stbl-row{min-height:48px;}
+.rname-link{cursor:pointer;}.rname-link:hover{text-decoration:underline;}
     .stk-prod{display:flex;gap:9px;align-items:center;min-width:0;}
     .sf{flex:none;width:46px;height:46px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in;}
     .sf-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(0,0,0,.04));cursor:default;opacity:.55;}
@@ -1633,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121601';
+const APP_BUILD = '2026121602';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -3170,7 +3171,7 @@ function renderStock(){
     const alertBadges=getAlertBadges(key,entry.name,qty);
     return`<div class="stbl-row stk">
       <div class="stk-prod">${window.FotosStock&&!entry._fallback?window.FotosStock.html(entry.sku):''}<div style="min-width:0;">
-        <div class="rname">${entry.name}</div>
+        <div class="rname${window.FotosStock&&!entry._fallback&&entry.sku?' rname-link':''}"${window.FotosStock&&!entry._fallback&&entry.sku?` onclick="FotosStock.abrir('${escHtml(entry.sku).replace(/'/g,'&#39;')}')" title="Ver la publicación en MeLi"`:''}>${entry.name}</div>
         <div class="rsku">${entry.sku||''}${depDetail?' · '+depDetail:''}</div>
         ${alertBadges?`<div style="margin-top:3px;">${alertBadges}</div>`:''}
         ${promoBadge?`<div style="margin-top:2px;">${promoBadge}</div>`:''}
@@ -5313,14 +5314,14 @@ function updatePinDots(){
 
 // ── MELI (sincronización con Mercado Libre) ──
 const MELI_WORKER_URL = 'https://meli-proxy.tomastodotenis.workers.dev';
-// Toda consulta al Worker de MeLi lleva la sesión de la app: el Worker ya no atiende a nadie que no haya iniciado sesión
+// Toda consulta a los Workers (MeLi y Odoo) lleva la sesión de la app: el Worker ya no atiende a nadie que no haya iniciado sesión
 // con una cuenta habilitada. Se agrega sola acá, así ninguna pantalla tiene que acordarse.
 (function(){
   const f0=window.fetch.bind(window);
   window.fetch=async function(input,init){
     try{
       const url=typeof input==='string'?input:(input&&input.url)||'';
-      if(url.startsWith(MELI_WORKER_URL)&&currentUser&&currentUser.getIdToken){
+      if((url.startsWith(MELI_WORKER_URL)||url.startsWith(ODOO_WORKER_URL))&&currentUser&&currentUser.getIdToken){
         init={...(init||{})};
         const h=new window.Headers(init.headers||(typeof input!=='string'&&input.headers)||{});
         if(!h.has('authorization')){h.set('authorization','Bearer '+await currentUser.getIdToken());init.headers=h;}

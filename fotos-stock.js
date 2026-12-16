@@ -1,4 +1,4 @@
-// Fotos de los productos en la pantalla Stock.
+// Fotos de los productos en la pantalla Stock, y el título que lleva a la publicación de MeLi.
 // La foto sale de la publicación de MeLi del SKU (la de la variante/color si tiene), vía el Worker (/fotos/sku).
 // Se piden solo las de las filas que aparecen en pantalla, de a tandas de 40, y quedan guardadas en el aparato
 // (14 días; las que no tienen publicación, 1 día) para no volver a pedirlas cada vez que se abre Stock.
@@ -56,7 +56,7 @@
       const ahora = Date.now();
       for (const sku of lote) {
         const f = fotos[sku];
-        if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', t: ahora }; pintar(sku); }
+        if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', l: f.link || '', t: ahora }; pintar(sku); }
       }
       guardar();
     } catch (e) { /* se reintenta cuando la fila vuelva a verse */ }
@@ -103,6 +103,23 @@
     const s = document.createElement('span'); s.className = 'sf sf-vacia'; s.textContent = '📦'; img.replaceWith(s);
   }
 
+  // Tocar el título abre la publicación de MeLi (la busca si todavía no se sabe cuál es)
+  async function abrir(sku) {
+    if (!sku) return;
+    const v = vigente(sku);
+    if (v && v.l) { window.open(v.l, '_blank', 'noopener'); return; }
+    if (v && !v.f && !v.l) { (window.showToast || (() => {}))('Este producto no tiene publicación en MeLi', 'err'); return; }
+    const w = window.open('', '_blank'); // se abre ya (si no, el celular la bloquea) y se completa al saber la dirección
+    try {
+      const r = await fetch(`${H.worker()}/fotos/sku?skus=${encodeURIComponent(sku)}`);
+      const f = ((r.ok ? await r.json() : {}).fotos || {})[sku];
+      if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', l: f.link || '', t: Date.now() }; guardar(); pintar(sku); }
+      if (f && f.link) { if (w) w.location.href = f.link; else location.href = f.link; return; }
+      if (w) w.close();
+      (window.showToast || (() => {}))(f ? 'Este producto no tiene publicación en MeLi' : 'No se pudo buscar la publicación, probá de nuevo', 'err');
+    } catch (e) { if (w) w.close(); (window.showToast || (() => {}))('No se pudo buscar la publicación, probá de nuevo', 'err'); }
+  }
+
   function iniciar(h) { H = Object.assign(H, h || {}); }
-  window.FotosStock = { iniciar, html, observar, ver, error, _test: { get cache() { return cache; }, flush } };
+  window.FotosStock = { iniciar, html, observar, ver, error, abrir, _test: { get cache() { return cache; }, flush } };
 })();
