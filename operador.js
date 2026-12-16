@@ -11,8 +11,23 @@
   const compartido = () => get(K_COMP) === '1';
   // Nombre de la persona activa (solo si el aparato está en modo compartido y hay alguien elegido).
   const actual = () => (compartido() && get(K_OP)) || null;
-  const lista = () => Object.values(H.empleados() || {}).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
-  const porCodigo = c => lista().find(e => String(e.codigo).trim() === String(c || '').trim()) || null;
+  const autorizados = () => Object.values(H.empleados() || {});
+  // Para elegir quién usa el aparato: los autorizados a traslados (tienen llave) + los demás usuarios de la app.
+  // Un usuario de la app que ya está como autorizado (aunque con otro largo de nombre: "Vero" / "Veronica") no se repite.
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const mismo = (a, b) => { a = norm(a); b = norm(b); return !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a)); };
+  function lista() {
+    const aut = autorizados().map(e => ({ ...e, llave: true }));
+    const yo = H.miNombre ? H.miNombre() : '';
+    const extra = [];
+    for (const n of (H.usuariosApp ? H.usuariosApp() : [])) {
+      if (!n || (yo && mismo(n, yo))) continue; // la cuenta del aparato no se elige a sí misma
+      if (aut.some(e => mismo(e.nombre, n)) || extra.some(e => mismo(e.nombre, n))) continue;
+      extra.push({ nombre: n, llave: false });
+    }
+    return aut.concat(extra).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  }
+  const porCodigo = c => autorizados().find(e => String(e.codigo).trim() === String(c || '').trim()) || null;
 
   function elegir(nombre) {
     set(K_OP, nombre); H.refrescar(); publicar(nombre); cerrar();
@@ -36,7 +51,7 @@
   }
   function pintar() {
     const act = actual(), admin = H.esAdmin();
-    const btns = lista().map(e => `<button class="btn ${e.nombre === act ? 'btn-primary' : 'btn-ghost'}" data-op="${H.esc(e.nombre)}" style="justify-content:center;padding:14px 10px;font-size:1rem;">👤 ${H.esc(e.nombre)}</button>`).join('')
+    const btns = lista().map(e => `<button class="btn ${e.nombre === act ? 'btn-primary' : 'btn-ghost'}" data-op="${H.esc(e.nombre)}" style="justify-content:center;padding:14px 10px;font-size:1rem;">👤 ${H.esc(e.nombre)}${e.llave ? '' : ' <span style="font-size:.7rem;opacity:.65;">(sin llave)</span>'}</button>`).join('')
       || '<div style="color:var(--muted);font-size:.8rem;text-align:center;">Todavía no hay autorizados cargados (se cargan en Usuarios → Autorizados a traslados).</div>';
     modal.innerHTML = `<div class="profile-card"><h2 style="font-size:1.05rem;font-weight:700;text-align:center;">¿Quién está usando la app?</h2>
       <div style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;">${btns}</div>

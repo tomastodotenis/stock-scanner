@@ -40,3 +40,27 @@ test('Aparato compartido: la llave y los botones cambian quién usa la app, y lo
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Aparato compartido: además de los autorizados a traslados aparecen los demás usuarios de la app (sin repetir)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'operador.js') });
+    const r = await page.evaluate(() => {
+      empleados = { e1: { id: 'e1', nombre: 'Vero', codigo: '111' }, e2: { id: 'e2', nombre: 'Luis', codigo: '222' } };
+      iniciarOperador();
+      Operador.iniciar({ empleados: () => empleados, toast() {}, esc: x => x, esAdmin: () => false, refrescar: updateDisplayName, publicar() {},
+        usuariosApp: () => ['Veronica', 'Yamil', 'Depósito Soler', 'Yamil', 'Rocío'], miNombre: () => 'Depósito Soler' });
+      localStorage.setItem('ss_compartido', '1'); localStorage.removeItem('ss_operador');
+      Operador.abrir();
+      const botones = [...document.querySelectorAll('#opModal [data-op]')].map(b => b.textContent.replace(/\s+/g, ' ').trim());
+      document.querySelector('#opModal [data-op="Yamil"]').click();
+      const elegido = getDisplayName();
+      const llaveDeOtro = Operador.intentar('222');
+      return { botones, elegido, llaveDeOtro, despues: getDisplayName() };
+    });
+    assert.deepEqual(r.botones, ['👤 Luis', '👤 Rocío (sin llave)', '👤 Vero', '👤 Yamil (sin llave)']);
+    assert.equal(r.elegido, 'Yamil');
+    assert.equal(r.llaveDeOtro, true); assert.equal(r.despues, 'Luis');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

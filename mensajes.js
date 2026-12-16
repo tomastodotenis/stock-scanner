@@ -317,6 +317,8 @@
   window.Mensajes = {
     iniciar, detener, render, badge, miUid, nombre, avisoChat, abrir, volver, enviar,
     noLeidos: cantidadNoLeidos,
+    // Nombres de todas las cuentas de la app (los usa el selector de "¿Quién está usando la app?")
+    usuarios: () => Object.values(usuariosDB).map(u => u.nombre).filter(Boolean),
     _test: { dmId, noLeido, estadoMensaje, chats: () => chatsDB, usuarios: () => usuariosDB, abierto: () => chatAbierto, mensajes: () => mensajesChat },
   };
 })();

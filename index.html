@@ -21,9 +21,9 @@
   <script src="fotos-stock.js?v=3" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
-  <script src="operador.js?v=4" defer></script>
+  <script src="operador.js?v=5" defer></script>
   <script src="menu.js?v=9" defer></script>
-  <script src="mensajes.js?v=2" defer></script>
+  <script src="mensajes.js?v=3" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=2"></script>
@@ -1634,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121603';
+const APP_BUILD = '2026121604';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
@@ -8003,7 +8003,7 @@ function iniciarMenu(){
 }
 function iniciarOperador(){
   if(!window.Operador)return;
-  window.Operador.iniciar({empleados:()=>empleados,toast:(...a)=>showToast(...a),esc:escHtml,esAdmin:()=>isAdmin,refrescar:updateDisplayName,beep:(...a)=>playBeep(...a),
+  window.Operador.iniciar({empleados:()=>empleados,usuariosApp:()=>window.Mensajes&&window.Mensajes.usuarios?window.Mensajes.usuarios():[],miNombre:()=>{try{const u=currentUser&&window.Mensajes&&window.Mensajes._test.usuarios()[currentUser.uid];return (u&&u.nombre)||'';}catch(e){return '';}},toast:(...a)=>showToast(...a),esc:escHtml,esAdmin:()=>isAdmin,refrescar:updateDisplayName,beep:(...a)=>playBeep(...a),
     publicar:n=>{if(!currentUser)return;const{db,doc,setDoc}=fb();setDoc(doc(db,'perfiles',currentUser.uid),{operador:n||null},{merge:true}).catch(e=>console.error('operador',e));}});
   window.Operador.alIniciarSesion();
 }
