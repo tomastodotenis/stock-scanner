@@ -80,3 +80,37 @@ test('Stock: tocar el título abre la publicación de MeLi', async () => {
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Stock fotos: si MeLi no contesta se reintenta, y un talle sin publicación usa la foto de otro talle', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'fotos-stock.js') });
+    const r = await page.evaluate(async () => {
+      localStorage.removeItem('ss_fotos_sku3');
+      const G = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+      let primera = true; const pedidos = [];
+      window.fetch = async (u) => {
+        const skus = decodeURIComponent(String(u).split('skus=')[1] || '').split(',');
+        pedidos.push(skus.slice().sort().join(','));
+        const fotos = {};
+        for (const s of skus) {
+          if (s === 'R1' && primera) { primera = false; continue; } // la primera vez MeLi no contesta por R1
+          if (s === 'R1') fotos[s] = { foto: G, grande: G, link: 'L1' };
+          if (s === 'T40') fotos[s] = { foto: '', grande: '', sinPublicacion: true }; // este talle no está publicado
+          if (s === 'T41') fotos[s] = { foto: G, grande: G, link: 'L41' };
+        }
+        return new Response(JSON.stringify({ fotos }));
+      };
+      FotosStock.iniciar({ worker: () => 'https://w', esc: x => String(x), hermanos: s => (s === 'T40' ? ['T41', 'T42'] : s === 'T41' ? ['T40'] : []) });
+      document.body.insertAdjacentHTML('beforeend', '<div id="fs">' + ['R1', 'T40'].map(s => FotosStock.html(s)).join('') + '</div>');
+      FotosStock.observar(document.getElementById('fs'));
+      await new Promise(res => setTimeout(res, 4500));
+      const c = FotosStock._test.cache;
+      return { pedidos, r1: !!(c.R1 && c.R1.f), t40: c.T40 && { f: !!c.T40.f, de: c.T40.de, l: c.T40.l }, imgs: document.querySelectorAll('#fs img.sf').length };
+    });
+    assert.equal(r.r1, true, 'R1 llegó en el reintento');
+    assert.deepEqual(r.t40, { f: true, de: 'T41', l: 'L41' });
+    assert.equal(r.imgs, 2);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

@@ -6,8 +6,8 @@
   'use strict';
   const LS = 'ss_fotos_sku3'; // (v2: se descartan las "sin publicación" guardadas por error el 16/12)
   try { localStorage.removeItem('ss_fotos_sku'); localStorage.removeItem('ss_fotos_sku2'); } catch (e) {}
-  const VENCE_OK = 14 * 864e5, VENCE_SIN = 2 * 3600e3, TANDA = 40;
-  let H = { worker: () => '', esc: s => String(s == null ? '' : s) };
+  const VENCE_OK = 14 * 864e5, VENCE_SIN = 2 * 3600e3, TANDA = 20; // 20 = una sola consulta a MeLi por tanda (más confiable)
+  let H = { worker: () => '', esc: s => String(s == null ? '' : s), hermanos: () => [] };
   let cache = {}; // sku -> {f, g, t}
   try { cache = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { cache = {}; }
   let guardarT = null;
@@ -57,14 +57,43 @@
       const ahora = Date.now();
       for (const sku of lote) {
         const f = fotos[sku];
-        if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', l: f.link || '', t: ahora }; pintar(sku); }
+        if (!f) continue; // MeLi no contestó por esta: se reintenta abajo
+        if (f.foto) {
+          cache[sku] = { f: f.foto, g: f.grande || '', l: f.link || '', t: ahora }; pintar(sku);
+          // otros talles del mismo producto que estaban esperando esta foto
+          for (const [otro, deQuien] of Object.entries(esperanHermano)) if (deQuien.includes(sku)) { prestar(otro, sku); delete esperanHermano[otro]; }
+        } else {
+          // Este talle no tiene publicación propia: se usa la foto de otro talle del mismo producto (mismo nombre)
+          if (!prestarDeHermano(sku)) cache[sku] = { f: '', g: '', l: f.link || '', t: ahora };
+          pintar(sku);
+        }
+      }
+      // si todos los hermanos que se pidieron tampoco tienen foto, queda sin foto
+      for (const [otro, hs] of Object.entries(esperanHermano)) {
+        if (hs.every(h => { const v = vigente(h); return v && !v.f; })) { cache[otro] = { f: '', g: '', l: '', t: ahora }; delete esperanHermano[otro]; pintar(otro); }
       }
       guardar();
-    } catch (e) { /* se reintenta cuando la fila vuelva a verse */ }
+    } catch (e) { /* se reintenta abajo */ }
     finally {
       lote.forEach(s => enCurso.delete(s));
+      // las que MeLi no contestó (pasa de a ratos): se vuelven a pedir en unos segundos, hasta 3 veces
+      const sinRespuesta = lote.filter(s => !cache[s] && !esperanHermano[s] && (intentos[s] || 0) < 3);
+      if (sinRespuesta.length) setTimeout(() => sinRespuesta.forEach(pedir), 2500 * (intentos[sinRespuesta[0]] || 1));
       if (cola.size) flushT = setTimeout(flush, 150);
     }
+  }
+  const esperanHermano = {}; // sku sin publicación -> skus hermanos que se pidieron para prestarle la foto
+  function prestar(sku, de) {
+    const v = cache[de]; if (!v || !v.f) return false;
+    cache[sku] = { f: v.f, g: v.g, l: v.l, t: Date.now(), de }; pintar(sku); return true;
+  }
+  function prestarDeHermano(sku) {
+    const hs = (H.hermanos(sku) || []).filter(h => h && h !== sku);
+    const conFoto = hs.find(h => { const v = vigente(h); return v && v.f; });
+    if (conFoto) return prestar(sku, conFoto);
+    const aPedir = hs.filter(h => !vigente(h)).slice(0, 3);
+    if (aPedir.length) { esperanHermano[sku] = aPedir; aPedir.forEach(pedir); return true; }
+    return false;
   }
   function pintar(sku) {
     document.querySelectorAll('.sf-pend').forEach(el => {
