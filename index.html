@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=20" defer></script>
-  <script src="fotos-stock.js?v=5" defer></script>
+  <script src="fotos-stock.js?v=6" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=2" defer></script>
   <script src="operador.js?v=5" defer></script>
@@ -1634,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121606';
+const APP_BUILD = '2026121607';
 async function checkForUpdate(){
   try{
     const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });

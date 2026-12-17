@@ -63,14 +63,16 @@
           // otros talles del mismo producto que estaban esperando esta foto
           for (const [otro, deQuien] of Object.entries(esperanHermano)) if (deQuien.includes(sku)) { prestar(otro, sku); delete esperanHermano[otro]; }
         } else {
-          // Este talle no tiene publicación propia: se usa la foto de otro talle del mismo producto (mismo nombre)
-          if (!prestarDeHermano(sku)) cache[sku] = { f: '', g: '', l: f.link || '', t: ahora };
+          // Este talle no tiene publicación propia: se usa la foto de otro talle del mismo producto (mismo nombre).
+          // Si este mismo se pidió como "hermano" de otro, no se sigue buscando en cadena: queda sin foto.
+          const esHermano = Object.values(esperanHermano).some(hs => hs.includes(sku));
+          if (esHermano || esperanHermano[sku] || !prestarDeHermano(sku)) { cache[sku] = { f: '', g: '', l: f.link || '', t: ahora }; delete esperanHermano[sku]; }
           pintar(sku);
         }
       }
       // si todos los hermanos que se pidieron tampoco tienen foto, queda sin foto
       for (const [otro, hs] of Object.entries(esperanHermano)) {
-        if (hs.every(h => { const v = vigente(h); return v && !v.f; })) { cache[otro] = { f: '', g: '', l: '', t: ahora }; delete esperanHermano[otro]; pintar(otro); }
+        if (hs.every(h => { const v = vigente(h); return (v && !v.f) || (!v && (intentos[h] || 0) >= 3 && !enCurso.has(h) && !cola.has(h)); })) { cache[otro] = { f: '', g: '', l: '', t: ahora }; delete esperanHermano[otro]; pintar(otro); }
       }
       guardar();
     } catch (e) { /* se reintenta abajo */ }

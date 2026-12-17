@@ -98,17 +98,21 @@ test('Stock fotos: si MeLi no contesta se reintenta, y un talle sin publicación
           if (s === 'R1') fotos[s] = { foto: G, grande: G, link: 'L1' };
           if (s === 'T40') fotos[s] = { foto: '', grande: '', sinPublicacion: true }; // este talle no está publicado
           if (s === 'T41') fotos[s] = { foto: G, grande: G, link: 'L41' };
+          if (s === 'N1' || s === 'N2') fotos[s] = { foto: '', grande: '', sinPublicacion: true }; // ni este talle ni su hermano
         }
         return new Response(JSON.stringify({ fotos }));
       };
-      FotosStock.iniciar({ worker: () => 'https://w', esc: x => String(x), hermanos: s => (s === 'T40' ? ['T41', 'T42'] : s === 'T41' ? ['T40'] : []) });
-      document.body.insertAdjacentHTML('beforeend', '<div id="fs">' + ['R1', 'T40'].map(s => FotosStock.html(s)).join('') + '</div>');
+      FotosStock.iniciar({ worker: () => 'https://w', esc: x => String(x), hermanos: s => (s === 'T40' ? ['T41', 'T42'] : s === 'T41' ? ['T40'] : s === 'N1' ? ['N2'] : s === 'N2' ? ['N1'] : []) });
+      document.body.insertAdjacentHTML('beforeend', '<div id="fs">' + ['R1', 'T40', 'N1'].map(s => FotosStock.html(s)).join('') + '</div>');
       FotosStock.observar(document.getElementById('fs'));
       await new Promise(res => setTimeout(res, 4500));
       const c = FotosStock._test.cache;
-      return { pedidos, r1: !!(c.R1 && c.R1.f), t40: c.T40 && { f: !!c.T40.f, de: c.T40.de, l: c.T40.l }, imgs: document.querySelectorAll('#fs img.sf').length };
+      return { pend: document.querySelectorAll('#fs .sf-pend').length, n1: c.N1 && c.N1.f, n2: c.N2 && c.N2.f, pedidos, r1: !!(c.R1 && c.R1.f), t40: c.T40 && { f: !!c.T40.f, de: c.T40.de, l: c.T40.l }, imgs: document.querySelectorAll('#fs img.sf').length };
     });
     assert.equal(r.r1, true, 'R1 llegó en el reintento');
+    assert.equal(r.n1, '', 'si ningún talle tiene publicación, queda sin foto (no se queda esperando)');
+    assert.equal(r.n2, '');
+    assert.equal(r.pend, 0, 'no queda nada esperando');
     assert.deepEqual(r.t40, { f: true, de: 'T41', l: 'L41' });
     assert.equal(r.imgs, 2);
     assert.deepEqual(errores, []);
