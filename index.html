@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=21" defer></script>
+  <script src="planilla.js?v=22" defer></script>
   <script src="fotos-stock.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=3" defer></script>
@@ -1634,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121703';
+const APP_BUILD = '2026121704';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -5313,7 +5313,7 @@ window.pinPress = function(key){
         pinBuffer='';updatePinDots();return;
       }
       if(pinOk){
-        isAdmin=true;msgDiagVisible();if(window.Menu)window.Menu.aplicar();
+        isAdmin=true;msgDiagVisible();if(window.Menu)window.Menu.aplicar();if(window.Planilla&&window.Planilla.pintarEstacion)window.Planilla.pintarEstacion();
         document.getElementById('adminModal').classList.remove('show');
         document.getElementById('adminBadge').style.display='block';
         document.getElementById('tabEmpleados').style.display='flex';
@@ -5769,7 +5769,7 @@ window.requireAdmin = function(fn){
 };
 
 window.salirAdmin = function(){
-  isAdmin=false;msgDiagVisible();if(window.Menu)window.Menu.asegurar(); // si la pantalla abierta no está habilitada en este aparato, pasa a la primera que sí
+  isAdmin=false;msgDiagVisible();if(window.Planilla&&window.Planilla.pintarEstacion)window.Planilla.pintarEstacion();if(window.Menu)window.Menu.asegurar(); // si la pantalla abierta no está habilitada en este aparato, pasa a la primera que sí
   // Hide admin-only tabs immediately
   ['tabAlertas','tabEmpleados','tabAuditoria','tabMeli','tabDeposito'].forEach(id=>{
     const el=document.getElementById(id);
@@ -8050,7 +8050,7 @@ function iniciarIngresos(){
 }
 function iniciarPlanilla(){
   if(!window.Planilla)return;
-  window.Planilla.iniciar({fb,usuario:()=>currentUser,nombre:getDisplayName,
+  window.Planilla.iniciar({fb,usuario:()=>currentUser,nombre:getDisplayName,isAdmin:()=>isAdmin,
     depositos:()=>depositos,catalog:()=>catalog,depActivo:()=>depActivo,setDepActivo:v=>{depActivo=v;},
     sectoresDB:()=>sectoresDB,sectorMapDB:()=>sectorMapDB,workerUrl:MELI_WORKER_URL,
     showToast:(...a)=>showToast(...a),flashScr:(...a)=>flashScr(...a),playBeep:(...a)=>playBeep(...a),vibrateDevice:(...a)=>vibrateDevice(...a),

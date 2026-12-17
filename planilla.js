@@ -451,7 +451,9 @@
     else if(activas.length)txt=`🖨️ Las etiquetas salen en la Zebra de <b>${esc(activas[0].nombre||'la PC del Local')}</b> 🟢`;
     else if(lista.length)txt=`🖨️ Ninguna PC tiene la Zebra conectada ahora 🔴 (${esc(lista.map(e=>e.nombre||'PC').join(', '))}). Lo que mandes se imprime cuando una la tenga (hasta 2 h).`;
     else txt='🖨️ Todavía no hay ninguna PC marcada como impresora de etiquetas.';
-    el.innerHTML=`<span style="flex:1;">${txt}</span><button type="button" class="pl-copiar" onclick="planillaEstacionCambiar()">${yo?'Dejar de imprimir acá':'Usar esta PC como impresora'}</button>`;
+    // elegir qué PC es impresora: solo el admin (con el PIN)
+    const admin=!!(D.isAdmin&&D.isAdmin());
+    el.innerHTML=`<span style="flex:1;">${txt}</span>${admin?`<button type="button" class="pl-copiar" onclick="planillaEstacionCambiar()">${yo?'Dejar de imprimir acá':'Usar esta PC como impresora'}</button>`:''}`;
   }
   function esc(t){return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function escucharEstacion(){
@@ -529,6 +531,7 @@
     finally{colaOcupada=false;}
   }
   window.planillaEstacionCambiar=async function(){
+    if(!(D.isAdmin&&D.isAdmin())){showToast('Solo el admin puede elegir qué PC imprime las etiquetas','err');return;}
     if(esEstacion()){
       if(!confirm('¿Dejar de usar esta PC como impresora de etiquetas?'))return;
       try{localStorage.removeItem(LS_EST);}catch(e){}
@@ -963,12 +966,13 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.tipo = planillaTipoProducto; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.setEquipos = e => { equipos = e; pintarEstacion(); }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.tipo = planillaTipoProducto; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.setEquipos = e => { equipos = e; pintarEstacion(); }; API.pintarEstacion = pintarEstacion; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
   }
 
   window.Planilla = {
     iniciar(deps) { D = deps; if (!montado) { montado = true; montar(); } if (escucharPendiente) escuchar(); },
     escuchar, render: () => API.render && API.render(),
+    pintarEstacion: () => { if (API.pintarEstacion) API.pintarEstacion(); },
     detenerEstacion: () => { if (API.pararEstacion) API.pararEstacion(); },
     listas: () => listasData,
     despachadas: () => despachadasData,

@@ -233,11 +233,15 @@ test('Planilla: si el login llega antes de armar la Planilla, igual se engancha 
       Planilla.escuchar(); // llega el login primero
       const antes = refs.length;
       iniciarPlanilla();   // recién ahora se arma
-      return { antes, refs, linea: document.getElementById('planillaZebraEstado').textContent };
+      const lineaEmpleado = document.getElementById('planillaZebraEstado').textContent;
+      isAdmin = true; Planilla.pintarEstacion(); // con el PIN de admin aparece el botón
+      return { antes, refs, lineaEmpleado, linea: document.getElementById('planillaZebraEstado').textContent };
     });
     assert.equal(r.antes, 0);
     assert.deepEqual(r.refs.sort(), ['config/impresoras', 'config/planilla']);
     assert.match(r.linea, /Usar esta PC como impresora/);
+    assert.doesNotMatch(r.lineaEmpleado, /Usar esta PC como impresora/, 'sin ser admin no se puede elegir la PC');
+    assert.match(r.lineaEmpleado, /impresora de etiquetas/, 'pero sí ve el estado');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
