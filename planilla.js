@@ -573,7 +573,11 @@
     if(_plEtiqOcupado)return;_plEtiqOcupado=true;
     const txt0=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='⏳ …';}
     try{
-      if(!esEstacion()){await mandarAImprimir(ships);return true;}
+      // Imprime acá solo si esta PC es impresora Y tiene la Zebra enchufada ahora;
+      // si no (ej. la Zebra está en la PC de Vero), se manda el pedido y lo imprime la PC que la tiene.
+      let aca=false;
+      if(esEstacion()){try{await zebraImprimir(null,true);aca=true;}catch(e){}}
+      if(!aca){await mandarAImprimir(ships);return true;}
       const {zpl,errores}=await traerZpl(ships);
       if(!zpl.trim()){showToast('MeLi no dio las etiquetas: '+(errores[0]||'error'),'err');return;}
       try{
@@ -581,7 +585,7 @@
         showToast(`🏷️ ${ships.length} ${plural(ships.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+(errores.length?` (algunas fallaron: ${errores[0]})`:''),errores.length?'err':'ok');
       }catch(e){
         descargarZpl(zpl);
-        showToast(e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo de etiquetas':'No está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)','err');
+        showToast(e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo de etiquetas':e.message==='no-imprimio'?'La Zebra no tomó la impresión: se descargó el archivo de etiquetas (.zpl)':'No está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)','err');
       }
       refrescarEnUnRato(); // MeLi tarda unos segundos en pasarlas a "impresa"
       return true;

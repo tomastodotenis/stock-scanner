@@ -88,7 +88,7 @@ test('Etiquetas: si Browser Print no tiene predeterminada, usa la Zebra que encu
   } finally { await cerrar(); }
 });
 
-test('Etiquetas: sin Zebra Browser Print se descarga el archivo .zpl; si MeLi falla, se avisa', async () => {
+test('Etiquetas: si la Zebra no toma la impresión se descarga el archivo .zpl; si MeLi falla, se avisa', async () => {
   const { page, errores, cerrar } = await abrirApp({});
   try {
     await preparar(page);
@@ -97,7 +97,8 @@ test('Etiquetas: sin Zebra Browser Print se descarga el archivo .zpl; si MeLi fa
       window.fetch = async (u) => {
         u = String(u);
         if (u.includes('/etiquetas?')) return falla ? new Response(JSON.stringify({ error: 'Unable to print labels' }), { status: 502 }) : new Response('^XA^XZ');
-        if (u.includes('127.0.0.1')) throw new TypeError('Failed to fetch');
+        if (u.includes('/default?type=printer')) return new Response(JSON.stringify({ uid: 'Z1', name: 'ZD230' }));
+        if (u.endsWith('/write')) return new Response('error', { status: 500 });
         return new Response('{}');
       };
       const toasts = []; window.showToast = (m, t) => toasts.push([m, t]);
@@ -111,7 +112,7 @@ test('Etiquetas: sin Zebra Browser Print se descarga el archivo .zpl; si MeLi fa
     });
     assert.equal(r.descargas.length, 1);
     assert.match(r.descargas[0], /^etiquetas-meli-.*\.zpl$/);
-    assert.match(r.toasts[0][0], /se descargó el archivo/);
+    assert.match(r.toasts[0][0], /La Zebra no tomó la impresión: se descargó el archivo/);
     assert.match(r.toasts[1][0], /MeLi no dio las etiquetas: Unable to print labels/);
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
@@ -275,6 +276,32 @@ test('Impresión a distancia con 2 PC: imprime la que tiene la Zebra; la otra de
     assert.equal(r.conZebra, 'impresa');
     assert.equal(r.impresas, 1);
     assert.equal(r.avisa, true, 'avisa a los demás que ahora la Zebra está en esta PC');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
+
+test('Etiquetas: si esta PC es impresora pero la Zebra está en otra PC, el pedido se manda a la que la tiene', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await preparar(page, { estacion: true });
+    const r = await page.evaluate(async () => {
+      const pedidos = [];
+      window.fetch = async (u) => { u = String(u); pedidos.push(u);
+        if (u.includes('/default?type=printer')) return new Response('');
+        if (u.includes('/available')) return new Response(JSON.stringify({ printer: [] }));
+        return new Response('{}'); };
+      window.showToast = () => {};
+      const descargas = []; const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { descargas.push(this.download); };
+      await Planilla._test.etiquetas(['999999']);
+      HTMLAnchorElement.prototype.click = orig;
+      const id = Object.keys(window.__escrito).find(k => k.startsWith('impresiones/'));
+      return { pedido: id && window.__escrito[id], descargas, pidioMeli: pedidos.some(u => u.includes('/etiquetas?')) };
+    });
+    assert.equal(r.pedido && r.pedido.estado, 'pendiente');
+    assert.deepEqual(r.pedido.ships, ['999999']);
+    assert.deepEqual(r.descargas, [], 'no descarga el archivo');
+    assert.equal(r.pidioMeli, false, 'las etiquetas las trae la PC que imprime');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
