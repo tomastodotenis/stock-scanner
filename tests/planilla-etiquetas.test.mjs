@@ -127,7 +127,7 @@ test('Impresión a distancia: desde el celu queda el pedido y la PC de la Zebra 
       const toasts = []; window.showToast = (m, t) => toasts.push([m, t]);
       Planilla._test.escucharEstacion();
       // la PC de la Zebra avisó hace 1 minuto que está prendida
-      window.__snaps.find(s => s.ref === 'config/impresora').ok({ exists: () => true, data: () => ({ nombre: 'Local', visto: Date.now() - 60e3 }) });
+      window.__snaps.find(s => s.ref === 'config/impresoras').ok({ exists: () => true, data: () => ({ porEquipo: { pcA: { nombre: 'Yamil', visto: Date.now() - 60e3, conZebra: false }, pcB: { nombre: 'Local', visto: Date.now() - 60e3, conZebra: true } } }) });
       const estado = document.getElementById('planillaZebraEstado').textContent;
       await Planilla._test.etiquetas(['777777', '888888']);
       const id = Object.keys(window.__escrito).find(k => k.startsWith('impresiones/'));
@@ -236,8 +236,41 @@ test('Planilla: si el login llega antes de armar la Planilla, igual se engancha 
       return { antes, refs, linea: document.getElementById('planillaZebraEstado').textContent };
     });
     assert.equal(r.antes, 0);
-    assert.deepEqual(r.refs.sort(), ['config/impresora', 'config/planilla']);
+    assert.deepEqual(r.refs.sort(), ['config/impresoras', 'config/planilla']);
     assert.match(r.linea, /Usar esta PC como impresora/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
+
+test('Impresión a distancia con 2 PC: imprime la que tiene la Zebra; la otra deja pasar los pedidos', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    await preparar(page, { estacion: true });
+    const r = await page.evaluate(async () => {
+      let zebraAca = false; const escritos = [];
+      window.fetch = async (u, o) => {
+        u = String(u);
+        if (u.includes('/etiquetas?')) return new Response('^XA^XZ');
+        if (u.includes('/default?type=printer')) return new Response(zebraAca ? JSON.stringify({ uid: 'Z', name: 'ZD230' }) : '');
+        if (u.includes('/available')) return new Response(JSON.stringify({ printer: zebraAca ? [{ uid: 'Z', name: 'ZD230' }] : [] }));
+        if (u.endsWith('/write')) { escritos.push(1); return new Response(''); }
+        return new Response('{}');
+      };
+      window.showToast = () => {};
+      const pedido = [{ id: 'J1', ships: ['1'], estado: 'pendiente', creado: Date.now(), por: 'Tomi' }];
+      // 1) esta PC no tiene la Zebra: no toca el pedido
+      await Planilla._test.procesarCola(pedido);
+      const sinZebra = { estado: (window.__escrito['impresiones/J1'] || {}).estado || 'sin tocar', impresas: escritos.length };
+      // 2) le pasan el cable a esta PC: lo imprime
+      zebraAca = true;
+      await Planilla._test.procesarCola(pedido);
+      const equipo = Object.values((window.__escrito['config/impresoras'] || {}).porEquipo || {})[0];
+      return { sinZebra, conZebra: window.__escrito['impresiones/J1'].estado, impresas: escritos.length, avisa: equipo && equipo.conZebra };
+    });
+    assert.deepEqual(r.sinZebra, { estado: 'sin tocar', impresas: 0 });
+    assert.equal(r.conZebra, 'impresa');
+    assert.equal(r.impresas, 1);
+    assert.equal(r.avisa, true, 'avisa a los demás que ahora la Zebra está en esta PC');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });

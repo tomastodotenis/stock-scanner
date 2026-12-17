@@ -426,23 +426,30 @@
   const plural=(n,s1,s2)=>n===1?s1:s2;
   function refrescarEnUnRato(){setTimeout(()=>{try{API.actualizar&&API.actualizar({auto:true});}catch(e){}},4000);}
 
-  // ── Impresión a distancia ──
-  // La PC que tiene la Zebra enchufada se marca como "impresora" (queda guardado en ese aparato). Desde cualquier otro
-  // aparato (celu, otra PC) los botones de etiquetas dejan un pedido en Firestore (`impresiones`) y esa PC, con la app
-  // abierta, lo toma, trae las etiquetas de MeLi y las manda a la Zebra. Avisa que está prendida cada 2 minutos en config/impresora.
-  const LS_EST='ss_estacion_zebra';
-  const ONLINE_MS=5*60e3, VENCE_MS=2*3600e3;
+  // ── Impresión a distancia (una o varias PC con la Zebra) ──
+  // Cada PC donde a veces se enchufa la Zebra se marca como "impresora" (queda guardado en ese aparato). Pueden ser varias:
+  // la Zebra se pasa de una a otra con el cable USB. Desde cualquier aparato (celu, otra PC) los botones de etiquetas dejan
+  // un pedido en Firestore (`impresiones`) y lo imprime la PC que en ese momento TIENE la Zebra conectada (las otras lo dejan pasar).
+  // Cada PC avisa cada 2 minutos en config/impresoras si está prendida y si ve la Zebra.
+  const LS_EST='ss_estacion_zebra',LS_EQ='ss_estacion_id';
+  const ONLINE_MS=5*60e3, VENCE_MS=2*3600e3, LATIDO_MS=2*60e3;
   function esEstacion(){try{return localStorage.getItem(LS_EST)==='1';}catch(e){return false;}}
-  let estacionInfo=null,unsubEstInfo=null,unsubCola=null,latido=null,colaOcupada=false,colaOtraVez=false,ultimaCola=[];
+  function miEquipo(){try{let id=localStorage.getItem(LS_EQ);if(!id){id='pc'+Math.random().toString(36).slice(2,10);localStorage.setItem(LS_EQ,id);}return id;}catch(e){return 'pc-sin-id';}}
+  let equipos={},unsubEstInfo=null,unsubCola=null,latido=null,colaOcupada=false,colaOtraVez=false,ultimaCola=[],tengoZebra=false;
   const msDe=v=>v&&v.toMillis?v.toMillis():(Number(v)||0);
-  function estacionOnline(){return !!estacionInfo&&Date.now()-msDe(estacionInfo.visto)<ONLINE_MS;}
+  const prendido=e=>!!e&&Date.now()-msDe(e.visto)<ONLINE_MS;
+  function equiposLista(){return Object.entries(equipos||{}).map(([id,e])=>({id,...e})).filter(e=>e&&e.activo!==false);}
+  function conZebraAhora(){return equiposLista().filter(e=>prendido(e)&&e.conZebra);}
+  function estacionOnline(){return conZebraAhora().length>0;}
   function pintarEstacion(){
     const el=document.getElementById('planillaZebraEstado');if(!el)return;
-    const yo=esEstacion();
+    const yo=esEstacion(),lista=equiposLista(),activas=conZebraAhora();
     let txt;
-    if(yo)txt='🖨️ <b>Esta PC es la impresora de etiquetas.</b> Dejá la app abierta para que imprima lo que manden desde otros aparatos.';
-    else if(estacionOnline())txt=`🖨️ Las etiquetas se imprimen en la Zebra de <b>${esc(estacionInfo.nombre||'la PC del Local')}</b> 🟢`;
-    else if(estacionInfo)txt=`🖨️ La PC de la Zebra (${esc(estacionInfo.nombre||'Local')}) <b>no está conectada</b> 🔴: lo que mandes se imprime cuando se abra la app ahí (hasta 2 h).`;
+    if(yo&&tengoZebra)txt='🖨️ <b>La Zebra está conectada a esta PC</b> 🟢: imprime lo que manden desde otros aparatos. Dejá la app abierta.';
+    else if(yo&&activas.length)txt=`🖨️ Esta PC es una de las impresoras, pero ahora la Zebra está en <b>${esc(activas[0].nombre||'otra PC')}</b> 🟢. Si pasás el cable acá, imprime esta.`;
+    else if(yo)txt='🖨️ Esta PC es una de las impresoras, pero <b>no ve la Zebra</b> 🟠. Si la enchufás acá, empieza a imprimir sola.';
+    else if(activas.length)txt=`🖨️ Las etiquetas salen en la Zebra de <b>${esc(activas[0].nombre||'la PC del Local')}</b> 🟢`;
+    else if(lista.length)txt=`🖨️ Ninguna PC tiene la Zebra conectada ahora 🔴 (${esc(lista.map(e=>e.nombre||'PC').join(', '))}). Lo que mandes se imprime cuando una la tenga (hasta 2 h).`;
     else txt='🖨️ Todavía no hay ninguna PC marcada como impresora de etiquetas.';
     el.innerHTML=`<span style="flex:1;">${txt}</span><button type="button" class="pl-copiar" onclick="planillaEstacionCambiar()">${yo?'Dejar de imprimir acá':'Usar esta PC como impresora'}</button>`;
   }
@@ -451,35 +458,58 @@
     try{
       const {db,doc,onSnapshot}=D.fb();
       if(unsubEstInfo)unsubEstInfo();
-      unsubEstInfo=onSnapshot(doc(db,'config','impresora'),s=>{estacionInfo=s.exists()?s.data():null;pintarEstacion();});
+      unsubEstInfo=onSnapshot(doc(db,'config','impresoras'),s=>{equipos=(s.exists()&&s.data().porEquipo)||{};pintarEstacion();});
       if(esEstacion())arrancarEstacion();else pararEstacion();
     }catch(e){console.error(e);}
   }
-  function avisarPrendida(){
+  async function avisarPrendida(){
+    // ¿la Zebra está enchufada a esta PC ahora?
+    let ve=false;try{await zebraImprimir(null,true);ve=true;}catch(e){}
+    const cambio=ve!==tengoZebra;tengoZebra=ve;
     try{const {db,doc,setDoc,serverTimestamp}=D.fb();const u=D.usuario();
-      setDoc(doc(db,'config','impresora'),{nombre:D.nombre?D.nombre():'',uid:u&&u.uid||null,visto:serverTimestamp()},{merge:true}).catch(()=>{});}catch(e){}
+      await setDoc(doc(db,'config','impresoras'),{porEquipo:{[miEquipo()]:{nombre:D.nombre?D.nombre():'',uid:u&&u.uid||null,visto:serverTimestamp(),conZebra:ve,activo:true}}},{merge:true});}catch(e){}
+    pintarEstacion();
+    if(ve&&(cambio||ultimaCola.length))procesarCola(); // se enchufó acá con pedidos esperando
   }
   function arrancarEstacion(){
     if(unsubCola)return;
     const {db,collection,query,where,onSnapshot}=D.fb();
-    avisarPrendida();latido=setInterval(avisarPrendida,2*60e3);
+    avisarPrendida();latido=setInterval(avisarPrendida,LATIDO_MS);
     unsubCola=onSnapshot(query(collection(db,'impresiones'),where('estado','==','pendiente')),snap=>{
       ultimaCola=snap.docs.map(d=>({id:d.id,...d.data()}));procesarCola();
     });
   }
-  function pararEstacion(){if(unsubCola){unsubCola();unsubCola=null;}if(latido){clearInterval(latido);latido=null;}}
+  function pararEstacion(){if(unsubCola){unsubCola();unsubCola=null;}if(latido){clearInterval(latido);latido=null;}tengoZebra=false;}
+  // Toma el pedido solo si sigue pendiente (si hubiera dos PC con Zebra, no sale dos veces)
+  async function tomarPedido(ref){
+    const f=D.fb();
+    if(!f.runTransaction){await f.setDoc(ref,{estado:'imprimiendo',equipo:miEquipo()},{merge:true});return true;}
+    return f.runTransaction(f.db,async tx=>{
+      const s=await tx.get(ref);
+      if(!s.exists()||s.data().estado!=='pendiente')return false;
+      tx.update(ref,{estado:'imprimiendo',equipo:miEquipo()});return true;
+    });
+  }
   async function procesarCola(){
     if(colaOcupada){colaOtraVez=true;return;}
     colaOcupada=true;
     try{
       do{
         colaOtraVez=false;
-        const trabajos=ultimaCola.slice().sort((a,b)=>msDe(a.creado)-msDe(b.creado));ultimaCola=[];
+        const trabajos=ultimaCola.slice().sort((a,b)=>msDe(a.creado)-msDe(b.creado));
+        if(!trabajos.length)break;
         const {db,doc,setDoc,serverTimestamp}=D.fb();
+        // Si esta PC no tiene la Zebra, los pedidos quedan para la que la tenga (o para cuando la enchufen acá)
+        let ve=false;try{await zebraImprimir(null,true);ve=true;}catch(e){}
+        if(ve!==tengoZebra){tengoZebra=ve;avisarPrendida();}
+        const vencidos=trabajos.filter(t=>t.creado&&Date.now()-msDe(t.creado)>VENCE_MS);
+        for(const t of vencidos)await setDoc(doc(db,'impresiones',t.id),{estado:'vencida'},{merge:true});
+        if(!ve)break;
+        ultimaCola=[];
         for(const t of trabajos){
+          if(vencidos.includes(t))continue;
           const ref=doc(db,'impresiones',t.id);
-          if(t.creado&&Date.now()-msDe(t.creado)>VENCE_MS){await setDoc(ref,{estado:'vencida'},{merge:true});continue;}
-          await setDoc(ref,{estado:'imprimiendo'},{merge:true});
+          if(!(await tomarPedido(ref)))continue;
           try{
             const {zpl,errores}=await traerZpl(t.ships||[]);
             if(!zpl.trim())throw new Error('MeLi no dio las etiquetas: '+(errores[0]||'error'));
@@ -493,7 +523,7 @@
             showToast('❌ No se pudo imprimir: '+msg,'err');
           }
         }
-        if(trabajos.length)refrescarEnUnRato();
+        refrescarEnUnRato();
       }while(colaOtraVez);
     }catch(e){console.error(e);}
     finally{colaOcupada=false;}
@@ -502,13 +532,19 @@
     if(esEstacion()){
       if(!confirm('¿Dejar de usar esta PC como impresora de etiquetas?'))return;
       try{localStorage.removeItem(LS_EST);}catch(e){}
-      pararEstacion();pintarEstacion();showToast('Esta PC ya no imprime las etiquetas','ok');return;
+      pararEstacion();
+      try{const {db,doc,setDoc}=D.fb();await setDoc(doc(db,'config','impresoras'),{porEquipo:{[miEquipo()]:{activo:false,conZebra:false}}},{merge:true});}catch(e){}
+      pintarEstacion();showToast('Esta PC ya no imprime las etiquetas','ok');return;
     }
+    let sinZebra=false;
     try{await zebraImprimir(null,true);}
-    catch(e){showToast(e.message==='sin-impresora'?'Zebra Browser Print está, pero no ve la Zebra. Revisá que esté enchufada y elegida en Browser Print.':'Esta PC no tiene Zebra Browser Print abierto: tiene que ser la PC que tiene la Zebra enchufada.','err');return;}
-    if(estacionOnline()&&estacionInfo.uid&&!confirm(`Ahora imprime la PC de ${estacionInfo.nombre||'otro usuario'}. ¿Pasar la impresión a esta PC?`))return;
+    catch(e){
+      if(e.message!=='sin-impresora'){showToast('Esta PC no tiene Zebra Browser Print abierto. Instalalo (o abrilo) en esta PC primero.','err');return;}
+      sinZebra=true; // tiene Browser Print pero la Zebra está enchufada en otra PC: igual se puede marcar
+    }
     try{localStorage.setItem(LS_EST,'1');}catch(e){}
-    arrancarEstacion();pintarEstacion();showToast('✅ Esta PC ahora imprime las etiquetas. Dejá la app abierta.','ok');
+    arrancarEstacion();pintarEstacion();
+    showToast(sinZebra?'✅ Esta PC queda como impresora. Cuando le enchufes la Zebra, imprime sola. Dejá la app abierta.':'✅ Esta PC ahora imprime las etiquetas. Dejá la app abierta.','ok');
   };
   async function mandarAImprimir(ships){
     const {db,doc,collection,setDoc,onSnapshot,serverTimestamp}=D.fb();const u=D.usuario();
@@ -927,7 +963,7 @@
     window.planillaFiltroTipo = k => { fTipo = (fTipo === k) ? 'todos' : k; renderPlanilla(); };
     Object.assign(window, { renderPlanilla, exportPlanillaXLSX, exportPlanillaCSV, clearPlanilla, actualizarPendientesImprimir });
     API.render = () => { renderPlanilla(); if (window.vmActualizarBadge) { window.vmActualizarBadge(); window.vmRender && window.vmRender(); } }; API.actualizar = actualizarPendientesImprimir;
-    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.tipo = planillaTipoProducto; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
+    API.filtradas = planillaFiltradas; API.ordenar = planillaOrdenar; API.cargarFotos = planillaCargarFotos; API.cargarDespachos = planillaCargarDespachos; API.etiquetas = planillaEtiquetas; API.seleccion = () => [...selEtiq]; API.color = planillaColor; API.tipo = planillaTipoProducto; API.sinColor = planillaSinColor; API.escucharEstacion = escucharEstacion; API.pararEstacion = () => { pararEstacion(); if (unsubEstInfo) { unsubEstInfo(); unsubEstInfo = null; } }; API.setEquipos = e => { equipos = e; pintarEstacion(); }; API.procesarCola = procesarCola; API.setCola = c => { ultimaCola = c; };
   }
 
   window.Planilla = {

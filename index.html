@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=20" defer></script>
+  <script src="planilla.js?v=21" defer></script>
   <script src="fotos-stock.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=3" defer></script>
@@ -32,7 +32,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-    import { getFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+    import { getFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
     import { getMessaging, getToken, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging.js";
     const CONFIG_REAL = {
       apiKey: "AIzaSyC4rhZK1tuhJChMrChr01ukMeGs6tM3x_8",
@@ -43,7 +43,7 @@
       appId: "1:267705854754:web:15c9408a27846e3954137b"
     };
     const app = initializeApp(window.ENTORNO_PRUEBA ? window.FIREBASE_PRUEBA : CONFIG_REAL);
-    window._fb = { auth: getAuth(app), db: getFirestore(app), signInWithEmailAndPassword, signOut, onAuthStateChanged, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove, getToken, isSupported, getMessaging: () => getMessaging(app) };
+    window._fb = { auth: getAuth(app), db: getFirestore(app), signInWithEmailAndPassword, signOut, onAuthStateChanged, doc, setDoc, getDoc, getDocs, deleteDoc, collection, addDoc, query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment, deleteField, arrayUnion, arrayRemove, runTransaction, getToken, isSupported, getMessaging: () => getMessaging(app) };
   </script>
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
@@ -1634,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121702';
+const APP_BUILD = '2026121703';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
