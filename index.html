@@ -20,7 +20,7 @@
   <script src="planilla.js?v=20" defer></script>
   <script src="fotos-stock.js?v=6" defer></script>
   <script src="deposito.js?v=2" defer></script>
-  <script src="ingresos.js?v=2" defer></script>
+  <script src="ingresos.js?v=3" defer></script>
   <script src="operador.js?v=5" defer></script>
   <script src="menu.js?v=9" defer></script>
   <script src="mensajes.js?v=3" defer></script>
@@ -1634,34 +1634,46 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121607';
-async function checkForUpdate(){
+const APP_BUILD = '2026121608';
+// Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
+//  · al abrirse o recargarse (antes de que se empiece a usar), y
+//  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
+// Mientras se está usando no se recarga nunca: lo nuevo queda para la próxima vez que se abra.
+let _updPendiente=null,_ocultaDesde=0;
+// limpia el "?v=…" que se usa para saltear la copia vieja guardada
+try{const u=new URL(location.href);if(u.searchParams.has('_upd')){u.searchParams.delete('_upd');history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}
+async function buildPublicado(){
   try{
-    const res = await fetch(location.pathname + '?_v=' + Date.now(), { cache: 'no-store' });
-    const text = await res.text();
-    const m = text.match(/const APP_BUILD = '([^']+)'/);
-    if(m && m[1] && m[1] !== APP_BUILD){
-      showUpdateBanner();
-    }
-  }catch(e){ /* sin conexión, no pasa nada */ }
+    const res=await fetch(location.pathname+'?_v='+Date.now(),{cache:'no-store'});
+    const m=(await res.text()).match(/const APP_BUILD = '([^']+)'/);
+    return m&&m[1]?m[1]:null;
+  }catch(e){return null;}// sin conexión, no pasa nada
 }
-function showUpdateBanner(){
-  if(document.getElementById('updateBanner'))return;
-  const b=document.createElement('div');
-  b.id='updateBanner';
-  b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;background:#7c3aed;color:#fff;padding:10px 14px;text-align:center;font-size:.82rem;font-weight:700;cursor:pointer;';
-  b.textContent='🔄 Hay una actualización disponible — tocá para actualizar';
-  b.onclick=()=>location.reload(true);
-  document.body.appendChild(b);
+function hayAlgoAMedias(){
+  // una ventana (modal) abierta con algo escrito, o el cursor en un campo con texto
+  const a=document.activeElement;
+  if(a&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!['button','checkbox','radio'].includes(a.type)))&&a.value)return true;
+  if(window.Ingresos&&window.Ingresos.enEdicion&&window.Ingresos.enEdicion())return true;
+  return [...document.querySelectorAll('.admin-modal.show, .profile-modal.show, .modal.show, [role="dialog"]')].some(m=>[...m.querySelectorAll('input,textarea')].some(i=>i.type!=='checkbox'&&i.type!=='radio'&&i.value));
+}
+function aplicarActualizacion(build){
+  try{if(sessionStorage.getItem('ss_upd_intento')===build)return;sessionStorage.setItem('ss_upd_intento',build);}catch(e){}// nunca en bucle
+  location.replace(location.pathname+'?_upd='+encodeURIComponent(build)+location.hash);
+}
+async function checkForUpdate(motivo){
+  const b=await buildPublicado();
+  if(!b||b===APP_BUILD)return;
+  _updPendiente=b;
+  if(motivo==='inicio'||(motivo==='vuelve'&&!hayAlgoAMedias()))aplicarActualizacion(b);
 }
 document.addEventListener('visibilitychange', ()=>{
-  if(!document.hidden){
-    checkForUpdate();
-    if(document.getElementById('page-meli')?.classList.contains('active')) adminMeliPanel();
-  }
+  if(document.hidden){_ocultaDesde=Date.now();return;}
+  const largo=_ocultaDesde&&Date.now()-_ocultaDesde>=2*60*1000;
+  if(largo)checkForUpdate('vuelve');else checkForUpdate('uso');
+  if(document.getElementById('page-meli')?.classList.contains('active')) adminMeliPanel();
 });
-setInterval(checkForUpdate, 5*60*1000);
-setTimeout(checkForUpdate, 4000);
+setInterval(()=>checkForUpdate('uso'), 5*60*1000);
+checkForUpdate('inicio');
 
 let catalog={}, movimientos=[], empleados={};
 // stock[depId][canonicalKey] = cantidad
