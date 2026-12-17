@@ -156,13 +156,13 @@
       let pid=0;
       pendientes.forEach(p=>{
         const sku=String(p.sku||'').trim();
-        if(!sku)return; // sin SKU cargado en MeLi, no se puede ubicar
-        const ub=ubicarSku(sku);
+        // Sin SKU cargado en MeLi: la venta aparece igual (con título y variante) pero no se puede ubicar en el depósito
+        const ub=sku?ubicarSku(sku):{deposito:'⚠️ Sin SKU en MeLi',sector:'—',sinUbicar:true,depIds:[]};
         const variante=(Array.isArray(p.variacion)?p.variacion:[]).map(a=>`${a.nombre}: ${a.valor}`).join(' | ');
         out.push({id:'p'+(pid++),unidades:Number(p.cantidad)||1,sku,titulo:p.titulo||'',variante,deposito:ub.deposito,sector:ub.sector,sinUbicar:ub.sinUbicar,depIds:ub.depIds,checked:false,salidaHecha:false,shipmentId:p.shipment_id?String(p.shipment_id):null,itemId:p.item_id?String(p.item_id):null,variationId:p.variation_id?String(p.variation_id):null,ventaId:String(p.pack_id||p.order_id||''),etiqueta:p.substatus==='printed'?'impresa':'por_imprimir',fecha:p.fecha||''});
       });
       if(!out.length){
-        st.className='ist err';st.innerHTML='❌ Los pedidos pendientes no tienen SKU cargado en Mercado Libre.';
+        st.className='ist err';st.innerHTML='❌ No se pudieron leer los pedidos pendientes.';
         return;
       }
       // Conserva lo ya hecho: si una venta que ya estaba en la planilla sigue pendiente en MeLi, mantiene su
@@ -811,7 +811,7 @@
       return cab+`
       <div class="stbl-row${r.shipmentId&&selEtiq.has(String(r.shipmentId))?' pl-marcada':''}" style="grid-template-columns:50px 110px 1fr 160px 120px 50px;min-width:690px;${r.checked?'opacity:.45;':''}">
         <div class="rqty" style="border-right:1px solid var(--border);">${r.checked?'✅':r.unidades}</div>
-        <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku}${planillaColor(r.variante)?`<div class="pl-color">🎨 ${esc(planillaColor(r.variante))}</div>`:''}</div>
+        <div class="rsku" style="border-right:1px solid var(--border);${r.checked?'text-decoration:line-through;':''}">${r.sku||'<span style="color:var(--warn,#c77d00);font-family:inherit;" title="La publicación de MeLi no tiene SKU cargado">Sin SKU</span>'}${planillaColor(r.variante)?`<div class="pl-color">🎨 ${esc(planillaColor(r.variante))}</div>`:''}</div>
         <div style="border-right:1px solid var(--border);display:flex;gap:8px;align-items:flex-start;min-width:0;">
           ${planillaFotoHTML(r)}
           <div style="min-width:0;${r.checked?'text-decoration:line-through;':''}">

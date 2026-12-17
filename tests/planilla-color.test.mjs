@@ -36,3 +36,28 @@ test('Planilla: el color de la variante vendida aparece abajo del SKU (en pantal
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Planilla: las ventas sin SKU en MeLi aparecen igual (con título), marcadas "Sin SKU"', async () => {
+  const { page, errores, cerrar } = await abrirApp();
+  try {
+    await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
+    await page.evaluate(() => iniciarPlanilla());
+    const r = await page.evaluate(async () => {
+      catalog = { K1: { name: 'Uno', sku: 'K1', canonical: 'K1' } };
+      const ped = (o, sku, titulo) => ({ order_id: o, shipment_id: o, pack_id: null, sku, titulo, cantidad: 1, fecha: new Date().toISOString(), substatus: 'ready_to_print' });
+      const original = window.fetch;
+      window.fetch = async (u) => String(u).includes('/ordenes/pendientes-imprimir')
+        ? { json: async () => ({ pedidos: [ped(1, 'K1', 'Con SKU'), ped(2, null, 'Pelota Sin Sku Cargado')] }) }
+        : { json: async () => ({ envios: {} }) };
+      await actualizarPendientesImprimir();
+      window.fetch = original;
+      renderPlanilla();
+      const filas = [...document.querySelectorAll('#planillaList .stbl-row')].map(f => f.textContent.replace(/\s+/g, ' '));
+      return { n: Planilla._test.data.length, sinSku: filas.find(f => /Pelota Sin Sku Cargado/.test(f)) || '' };
+    });
+    assert.equal(r.n, 2);
+    assert.match(r.sinSku, /Sin SKU/);
+    assert.match(r.sinSku, /Sin SKU en MeLi/);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
