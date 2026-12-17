@@ -609,6 +609,8 @@
     iniciar(h) { H = h; estilo(); enlazar(); escucharPendientes(); },
     render() { if (!H) return; estilo(); enlazar(); render(); },
     detener,
+    // Hay un ingreso abierto cargándose o controlándose (la app no se recarga sola en ese momento)
+    enEdicion: () => !!actual && (vista === 'editar' || vista === 'controlar'),
     // Cantidad de ingresos pendientes de control (lo que muestra la pestaña)
     pendientes: () => pend.length,
     // Al tocar un aviso de ingreso: abre la pestaña (y el ingreso, si se sabe cuál)
