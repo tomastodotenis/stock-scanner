@@ -4,8 +4,9 @@
 // (14 días; las que no tienen publicación, 2 horas) para no volver a pedirlas cada vez que se abre Stock.
 (function () {
   'use strict';
-  const LS = 'ss_fotos_sku3'; // (v2: se descartan las "sin publicación" guardadas por error el 16/12)
-  try { localStorage.removeItem('ss_fotos_sku'); localStorage.removeItem('ss_fotos_sku2'); } catch (e) {}
+  const LS = 'ss_fotos_sku4'; // (v4: links a publicaciones pausadas → ahora a la activa) // (v2: se descartan las "sin publicación" guardadas por error el 16/12)
+  try { localStorage.removeItem('ss_fotos_sku'); localStorage.removeItem('ss_fotos_sku2'); localStorage.removeItem('ss_fotos_sku3'); } catch (e) {}
+  const MAX_INT = 5, ESPERAS = [3000, 8000, 20000, 45000];
   const VENCE_OK = 14 * 864e5, VENCE_SIN = 2 * 3600e3, TANDA = 20; // 20 = una sola consulta a MeLi por tanda (más confiable)
   let H = { worker: () => '', esc: s => String(s == null ? '' : s), hermanos: () => [] };
   let cache = {}; // sku -> {f, g, t}
@@ -43,7 +44,7 @@
   let flushT = null;
   function pedir(sku) {
     if (!sku || enCurso.has(sku) || vigente(sku)) return;
-    if ((intentos[sku] || 0) >= 3) return;
+    if ((intentos[sku] || 0) >= MAX_INT) return;
     cola.add(sku);
     clearTimeout(flushT); flushT = setTimeout(flush, 250);
   }
@@ -72,15 +73,16 @@
       }
       // si todos los hermanos que se pidieron tampoco tienen foto, queda sin foto
       for (const [otro, hs] of Object.entries(esperanHermano)) {
-        if (hs.every(h => { const v = vigente(h); return (v && !v.f) || (!v && (intentos[h] || 0) >= 3 && !enCurso.has(h) && !cola.has(h)); })) { cache[otro] = { f: '', g: '', l: '', t: ahora }; delete esperanHermano[otro]; pintar(otro); }
+        if (hs.every(h => { const v = vigente(h); return (v && !v.f) || (!v && (intentos[h] || 0) >= MAX_INT && !enCurso.has(h) && !cola.has(h)); })) { cache[otro] = { f: '', g: '', l: '', t: ahora }; delete esperanHermano[otro]; pintar(otro); }
       }
       guardar();
     } catch (e) { /* se reintenta abajo */ }
     finally {
       lote.forEach(s => enCurso.delete(s));
-      // las que MeLi no contestó (pasa de a ratos): se vuelven a pedir en unos segundos, hasta 3 veces
-      const sinRespuesta = lote.filter(s => !cache[s] && !esperanHermano[s] && (intentos[s] || 0) < 3);
-      if (sinRespuesta.length) setTimeout(() => sinRespuesta.forEach(pedir), 2500 * (intentos[sinRespuesta[0]] || 1));
+      // las que MeLi no contestó (pasa de a ratos, sobre todo con muchas seguidas): se vuelven a pedir,
+      // esperando cada vez más (3 s, 8 s, 20 s, 45 s), hasta 5 veces
+      const sinRespuesta = lote.filter(s => !cache[s] && !esperanHermano[s] && (intentos[s] || 0) < MAX_INT);
+      if (sinRespuesta.length) setTimeout(() => sinRespuesta.forEach(pedir), ESPERAS[Math.min((intentos[sinRespuesta[0]] || 1) - 1, ESPERAS.length - 1)]);
       if (cola.size) flushT = setTimeout(flush, 150);
     }
   }
@@ -93,7 +95,7 @@
     const hs = (H.hermanos(sku) || []).filter(h => h && h !== sku);
     const conFoto = hs.find(h => { const v = vigente(h); return v && v.f; });
     if (conFoto) return prestar(sku, conFoto);
-    const aPedir = hs.filter(h => !vigente(h)).slice(0, 3);
+    const aPedir = hs.filter(h => !vigente(h)).slice(0, 12); // todos los talles (hasta 12)
     if (aPedir.length) { esperanHermano[sku] = aPedir; aPedir.forEach(pedir); return true; }
     return false;
   }
@@ -146,7 +148,19 @@
       const r = await fetch(`${H.worker()}/fotos/sku?skus=${encodeURIComponent(sku)}`);
       const f = ((r.ok ? await r.json() : {}).fotos || {})[sku];
       if (f) { cache[sku] = { f: f.foto || '', g: f.grande || '', l: f.link || '', t: Date.now() }; guardar(); pintar(sku); }
-      if (f && f.link) { if (w) w.location.href = f.link; else location.href = f.link; return; }
+      let link = f && f.link;
+      if (f && !link) { // este talle no tiene publicación propia: la de otro talle del mismo modelo
+        const hs = (H.hermanos(sku) || []).filter(h => h && h !== sku).slice(0, 20);
+        const conLink = hs.find(h => { const v = vigente(h); return v && v.l; });
+        if (conLink) link = cache[conLink].l;
+        else if (hs.length) {
+          const r2 = await fetch(`${H.worker()}/fotos/sku?skus=${hs.map(encodeURIComponent).join(',')}`);
+          const f2 = (r2.ok ? await r2.json() : {}).fotos || {};
+          const h = hs.find(x => f2[x] && f2[x].link);
+          if (h) { link = f2[h].link; if (!cache[sku] || !cache[sku].f) { cache[sku] = { f: f2[h].foto || '', g: f2[h].grande || '', l: link, t: Date.now(), de: h }; guardar(); pintar(sku); } }
+        }
+      }
+      if (link) { if (w) w.location.href = link; else location.href = link; return; }
       if (w) w.close();
       (window.showToast || (() => {}))(f ? 'Este producto no tiene publicación en MeLi' : 'No se pudo buscar la publicación, probá de nuevo', 'err');
     } catch (e) { if (w) w.close(); (window.showToast || (() => {}))('No se pudo buscar la publicación, probá de nuevo', 'err'); }

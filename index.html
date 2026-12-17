@@ -18,7 +18,7 @@
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
   <script src="planilla.js?v=20" defer></script>
-  <script src="fotos-stock.js?v=6" defer></script>
+  <script src="fotos-stock.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=3" defer></script>
   <script src="operador.js?v=5" defer></script>
@@ -1634,7 +1634,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121608';
+const APP_BUILD = '2026121702';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -2233,10 +2233,11 @@ window.addEventListener('DOMContentLoaded',()=>{
         if(acc&&!accesoTiene(acc,user.email)){sinAcceso();return;}
         document.getElementById('loginScreen').style.display='none';
         const sh=document.getElementById('appShell');sh.style.display='flex';
+        permisosCargados=false;fbListenPermisos(); // las pestañas de este usuario, cuanto antes
         iniciarMenu(); // el menú por grupos se arma ya, antes de cargar los datos (si no, se ve un instante el menú viejo)
         shellListo(); // recién ahora los datos que ya llegaron se dibujan
         updateDisplayName();
-        await pDatos;fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();fbListenPermisos();
+        await pDatos;fbListenMov();fbListenCatalog();fbListenAuditoria();fbListenStock();fbListenUltimoMov();fbListenNoEncontrados();fbListenPlanilla();fbListenSolicitudes();fbListenVentasMeli();fbListenMapas();fbListenVentasConfig();fbListenVentasLocal();
         // Auto-sync catalog every 30 minutes
         autoSyncCatalog();
         startPresence();
@@ -8028,7 +8029,7 @@ function iniciarMensajes(){
     tono:()=>playMsgTono(),vibrar:(...a)=>vibrateDevice(...a),notificarPush:chatId=>msgNotificarPush(chatId)});
 }
 function iniciarMenu(){
-  if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a),permisosUsuario:()=>currentUser?(permisosDB[currentUser.uid]||null):null});
+  if(window.Menu)window.Menu.iniciar({isAdmin:()=>isAdmin,toast:(...a)=>showToast(...a),permisosUsuario:()=>permisosPropios()});
 }
 function iniciarOperador(){
   if(!window.Operador)return;
@@ -8106,13 +8107,21 @@ async function vlHashPin(pin){
 }
 let unsubVentasCfg=null, _vlAtrasadasHecho=false;
 // Pestañas que ve cada usuario (las elige el admin en Usuarios). config/permisos = {porUid:{uid:[pestañas]}}; sin entrada = ve todo.
-let permisosDB={},unsubPermisos=null;
+let permisosDB={},unsubPermisos=null,permisosCargados=false;
+// Las pestañas que ve cada usuario: mientras llegan de Firestore se usan las últimas guardadas en este aparato,
+// así no se ven un rato todas las pestañas al abrir la app.
+function permisosPropios(){
+  if(!currentUser)return null;
+  if(permisosCargados)return permisosDB[currentUser.uid]||null;
+  try{const g=localStorage.getItem('ss_permisos_'+currentUser.uid);return g?JSON.parse(g):null;}catch(e){return null;}
+}
 function fbListenPermisos(){
   if(unsubPermisos)unsubPermisos();
   try{
     const{db,doc,onSnapshot}=fb();
     unsubPermisos=onSnapshot(doc(db,'config','permisos'),s=>{
-      permisosDB=(s.exists()&&s.data().porUid)||{};
+      permisosDB=(s.exists()&&s.data().porUid)||{};permisosCargados=true;
+      try{if(currentUser){const mio=permisosDB[currentUser.uid];if(mio)localStorage.setItem('ss_permisos_'+currentUser.uid,JSON.stringify(mio));else localStorage.removeItem('ss_permisos_'+currentUser.uid);}}catch(e){}
       if(window.Menu)window.Menu.asegurar();
       if(document.getElementById('page-empleados')?.classList.contains('active'))renderUsuariosApp();
     },e=>console.error('permisos',e));

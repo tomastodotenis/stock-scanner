@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { abrirApp } from './harness.mjs';
 
@@ -156,6 +157,28 @@ test('Menú: el admin elige qué pestañas ve cada usuario (y eso manda sobre la
     assert.ok(r.sinAdmin, 'las pestañas de admin no se reparten');
     assert.deepEqual(r.guardado, ['ventas', 'mensajes']);
     assert.equal(r.todas, null, 'con todas marcadas se guarda "ve todo"');
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});
+
+test('Menú: al abrir la app se usan las pestañas guardadas del usuario mientras llegan las de Firestore (no se ven todas un rato)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => {
+      currentUser = { uid: 'UV', email: 'ventas@tt.com' };
+      localStorage.setItem('ss_permisos_UV', JSON.stringify(['ventas', 'stock']));
+      permisosCargados = false; permisosDB = {};
+      const antes = permisosPropios();
+      // llegan las de Firestore (el admin cambió algo): mandan esas y se guardan para la próxima
+      permisosCargados = true; permisosDB = { UV: ['ventas'] };
+      const despues = permisosPropios();
+      return { antes, despues };
+    });
+    assert.deepEqual(r.antes, ['ventas', 'stock']);
+    assert.deepEqual(r.despues, ['ventas']);
+    const html = readFileSync(resolve(raiz, 'index.html'), 'utf8');
+    const i = html.indexOf('fbListenPermisos(); // las pestañas de este usuario');
+    assert.ok(i > 0 && i < html.indexOf('iniciarMenu(); // el menú por grupos'), 'se piden antes de armar el menú');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
