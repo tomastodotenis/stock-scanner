@@ -20,7 +20,8 @@
   <script src="planilla.js?v=24" defer></script>
   <script src="fotos-stock.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
-  <script src="ingresos.js?v=3" defer></script>
+  <script src="ingresos.js?v=4" defer></script>
+  <script src="factura-ingreso.js?v=1" defer></script>
   <script src="operador.js?v=5" defer></script>
   <script src="menu.js?v=9" defer></script>
   <script src="mensajes.js?v=3" defer></script>
@@ -97,6 +98,7 @@
     /* IMPORT */
     .import-zone{margin:18px;border:2px dashed var(--border);border-radius:var(--radius);padding:34px 22px;text-align:center;cursor:pointer;background:var(--surface);}
     .import-zone:hover{border-color:var(--accent-text);}
+    .import-zone.import-fina{margin:4px 0 0;padding:7px 12px;border-width:1px;font-size:.76rem;font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px;}
     .import-zone .icon{font-size:2.4rem;margin-bottom:10px;}
     .import-zone h3{font-size:.95rem;margin-bottom:5px;}
     .import-zone p{color:var(--muted);font-size:.8rem;line-height:1.5;}
@@ -1239,19 +1241,12 @@
       <!-- Header -->
       <div class="card" style="padding:11px 13px;">
         <div style="font-size:.85rem;font-weight:700;">📄 Planilla de Búsqueda</div>
-        <div style="font-size:.72rem;color:var(--muted);margin-top:2px;">Subí el Excel de ventas de MeLi para ubicar cada producto en el depósito</div>
+        <div style="font-size:.72rem;color:var(--muted);margin-top:2px;">Traé las ventas de MeLi para ubicar cada producto en el depósito</div>
       </div>
 
       <!-- Traer directo de MeLi (reemplaza el Excel manual) -->
       <button class="btn btn-primary btn-sm" style="width:100%;justify-content:center;" onclick="actualizarPendientesImprimir()">🔄 Actualizar pendientes de imprimir (MeLi)</button>
 
-      <!-- Import zone -->
-      <div class="import-zone" id="planillaZone">
-        <input type="file" id="planillaFileInput" accept=".xlsx,.xls,.csv" />
-        <div class="icon">📥</div>
-        <h3>Importar reporte de ventas MeLi</h3>
-        <p>O arrastrá/tocá para subir el Excel manualmente</p>
-      </div>
       <div class="ist" id="planillaStatus"></div>
 
       <!-- Stats -->
@@ -1308,8 +1303,12 @@
         </div>
         <div id="planillaList" style="min-width:690px;"></div>
       </div>
-      <div class="stbl" id="planillaEmpty">
-        <div class="empty"><div class="icon">📄</div><p>Subí un Excel de ventas de MeLi para empezar.</p></div>
+      <div id="planillaEmpty"></div><!-- vacío a propósito (sin cartel cuando no hay ventas) -->
+
+      <!-- Importar el Excel de ventas a mano (casi no se usa: va abajo de todo y finito) -->
+      <div class="import-zone import-fina" id="planillaZone" title="Tocá para elegir el Excel, o arrastralo acá">
+        <input type="file" id="planillaFileInput" accept=".xlsx,.xls,.csv" style="display:none;" />
+        📥 Importar reporte de ventas MeLi (Excel, a mano) <span style="color:var(--muted);">· o arrastralo acá</span>
       </div>
       </div>
       <div id="sub-preguntas" style="display:none;" class="stbl">
@@ -1634,7 +1633,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121706';
+const APP_BUILD = '2026121802';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -7534,7 +7533,7 @@ window.pregVerAnteriores=async function(id){
   pregAnt[id]='cargando';pregRender();
   try{
     const tok=await currentUser.getIdToken();
-    const res=await fetch(MELI_WORKER_URL+`/preguntas/app/anteriores?from=${q.from_id}&excluir=${id}`,{headers:{authorization:'Bearer '+tok}});
+    const res=await fetch(MELI_WORKER_URL+`/preguntas/app/anteriores?from=${q.from_id}&excluir=${id}&item=${encodeURIComponent(q.item_id||'')}`,{headers:{authorization:'Bearer '+tok}});
     const d=await res.json();
     if(!d.ok)throw new Error(d.error||('HTTP '+res.status));
     pregAnt[id]=d.anteriores||[];

@@ -14,6 +14,7 @@
   let filtro = 'pendiente', busqueda = '';
   let buscarEn = null, buscarTxt = '', guardando = false;
   let idxCache = null, idxDe = null, idxN = -1;
+  let archivoNuevo = null, lectura = null, leyendo = false; // factura adjunta (todavía sin guardar) y lo que se leyó de ella
 
   const esc = s => H.esc(s);
   const toast = (m, t) => H.toast(m, t);
@@ -267,6 +268,16 @@
       : `<div style="flex:1;min-width:150px;font-size:.74rem;font-weight:700;">${lbl}<div style="font-size:.95rem;font-weight:600;">${esc(k === 'fecha' ? fechaAR(a[k]) : a[k]) || '—'}</div></div>`;
     const cab = `<div style="display:flex;gap:10px;flex-wrap:wrap;">${campo('fecha', 'Fecha', 'type="date"')}${campo('factura', 'N° de factura')}${campo('proveedor', 'Proveedor', 'list="ingDlProv" autocomplete="off"')}${campo('transporte', 'Transporte', 'list="ingDlTrans" autocomplete="off"')}</div>
       <datalist id="ingDlProv">${opciones(listas.proveedores)}</datalist><datalist id="ingDlTrans">${opciones(listas.transportes)}</datalist>`;
+    const FI = window.FacturaIngreso;
+    let fac = '';
+    if (FI && ed) {
+      const yaTiene = a.archivo ? `<button class="btn btn-ghost btn-sm" data-ia="verFactura">📎 Ver factura (${esc(a.archivo.nombre || 'archivo')})</button>` : '';
+      const nueva = archivoNuevo ? `<span style="font-size:.78rem;">📎 <b>${esc(archivoNuevo.name)}</b> (se guarda al tocar Guardar)</span>` : '';
+      fac = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px dashed var(--border);border-radius:9px;">
+          <label class="btn btn-ghost btn-sm" style="cursor:pointer;">📎 ${a.archivo || archivoNuevo ? 'Cambiar' : 'Adjuntar'} factura (PDF o foto)<input type="file" data-iarch="1" accept="application/pdf,image/*" style="display:none;"></label>
+          ${yaTiene}${nueva}${leyendo ? '<span style="font-size:.78rem;">⏳ Leyendo la factura…</span>' : ''}</div>
+        ${lectura ? htmlLectura() : ''}`;
+    } else if (FI && a.archivo) fac = `<div><button class="btn btn-ghost btn-sm" data-ia="verFactura">📎 Ver factura (${esc(a.archivo.nombre || 'archivo')})</button></div>`;
     const est = a._nuevo ? '' : `<div style="font-size:.76rem;color:var(--muted);">${esc(estadoTxt(a))} · cargó ${esc(a.creadoPor || '—')} el ${esc(fechaHoraAR(a.creado))}${a.control ? ` · controló ${esc(a.control.por)} el ${esc(fechaHoraAR(a.control.fecha))}` : ''}</div>`;
     const otro = vista === 'controlar' && !ver && a.enControl && a.enControl.uid && a.enControl.uid !== miUid()
       ? `<div style="font-size:.8rem;padding:8px 10px;border-radius:8px;background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.5);">⚠️ Lo está controlando <b>${esc(a.enControl.por || 'otra persona')}</b> (${esc(haceCuanto(a.enControl.desde))}). Fijate con esa persona antes de seguir.</div>` : '';
@@ -287,11 +298,56 @@
     if (!a._nuevo && (a.estado !== 'controlado' || H.isAdmin())) otras += '<button class="btn btn-ghost btn-sm" data-ia="eliminar">🗑 Eliminar</button>';
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-ghost btn-sm" data-ia="volver">← Volver</button><div style="font-weight:800;font-size:1.02rem;flex:1;">${tit}</div><div style="display:flex;gap:6px;flex-wrap:wrap;">${imp}</div></div>
-      ${est}${cab}${otro}${ayuda}${items}${agregar}
+      ${est}${cab}${fac}${otro}${ayuda}${items}${agregar}
       ${obsCampo('obs', 'Observaciones de Compras', ed)}${vista === 'controlar' || (a.control && a.control.obs) ? obsCampo('obsControl', 'Observaciones del control', puedeContar()) : ''}
       <div id="ingTotales" style="font-size:.85rem;font-weight:700;">${htmlTotales(tt)}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">${acciones}</div>
       ${otras ? `<div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:9px;">${otras}</div>` : ''}`;
+  }
+  // Resumen de lo leído en la factura, para completar el ingreso con un toque
+  function htmlLectura() {
+    const l = lectura;
+    if (l.noSePuede) return `<div style="font-size:.8rem;padding:8px 10px;border-radius:8px;background:var(--surface2);">ℹ️ ${esc(l.noSePuede)}</div>`;
+    const u = l.items.reduce((n, it) => n + it.talles.reduce((m, t) => m + t.esperado, 0), 0);
+    const cab = [l.factura && `Factura <b>${esc(l.factura)}</b>`, l.proveedor && `de <b>${esc(l.proveedor)}</b>`, l.fecha && `del ${esc(fechaAR(l.fecha))}`].filter(Boolean).join(' ');
+    const prods = l.items.length ? `<div style="margin-top:4px;">${l.items.map(it => `• ${esc(it.nombre)}: ${it.talles.map(t => `${esc(t.talle)} ×${t.esperado}`).join(', ')}`).join('<br>')}</div>` : '';
+    const sin = l.sinReconocer.length ? `<details style="margin-top:6px;"><summary>⚠️ ${l.sinReconocer.length} ${l.sinReconocer.length === 1 ? 'renglón' : 'renglones'} de productos que no se reconocieron (cargalos a mano)</summary><div style="font-family:monospace;font-size:.72rem;white-space:pre-wrap;margin-top:4px;">${l.sinReconocer.map(esc).join('\n')}</div></details>` : '';
+    return `<div style="font-size:.8rem;padding:9px 11px;border-radius:9px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);">
+        📖 <b>Leí la factura:</b> ${cab || 'no encontré número ni proveedor'}. ${l.items.length ? `Reconocí <b>${l.items.length} producto${l.items.length === 1 ? '' : 's'}</b> (${u} unidades).` : 'No reconocí productos del catálogo.'}
+        ${prods}${sin}
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">${(l.items.length || l.factura || l.proveedor) ? '<button class="btn btn-primary btn-sm" data-ia="aplicarLectura">✅ Completar el ingreso con esto</button>' : ''}<button class="btn btn-ghost btn-sm" data-ia="cerrarLectura">Cerrar</button></div>
+      </div>`;
+  }
+  async function elegirArchivo(file) {
+    if (!file) return;
+    archivoNuevo = file; lectura = null;
+    const FI = window.FacturaIngreso; if (!FI) { render(); return; }
+    leyendo = true; render();
+    try {
+      const cat = H.catalog() || {};
+      const buscar = c => { const e = cat[c]; return e && e.name && e.canonical ? { nombre: e.name, talle: e.talle || '', key: e.canonical, sku: e.sku || '' } : null; };
+      lectura = await FI.leer(file, buscar, listas.proveedores);
+    } catch (e) { console.error(e); lectura = { noSePuede: 'No se pudo leer la factura (' + (e.message || e) + '). Queda adjunta igual.' }; }
+    leyendo = false; render();
+  }
+  function aplicarLectura() {
+    const l = lectura; if (!l || !actual) return;
+    if (l.factura && !String(actual.factura || '').trim()) actual.factura = l.factura;
+    if (l.proveedor && !String(actual.proveedor || '').trim()) actual.proveedor = l.proveedor;
+    if (l.fecha && (!actual.fecha || actual._nuevo)) actual.fecha = l.fecha;
+    for (const li of l.items) {
+      let it = actual.items.find(x => x.nombre === li.nombre);
+      if (!it) { it = { id: nuevoId('it_'), tipo: 'repo', nombre: li.nombre, talles: [] }; actual.items.push(it); }
+      for (const t of li.talles) {
+        const ya = it.talles.find(x => (t.key && x.key === t.key) || norm(x.talle) === norm(t.talle));
+        if (ya) ya.esperado = t.esperado;
+        else it.talles.push({ talle: t.talle, key: t.key, sku: t.sku, esperado: t.esperado, recibido: null, reparto: {} });
+      }
+      it.talles.sort((a, b) => talleCmp(a.talle, b.talle));
+    }
+    lectura = null; buscarEn = null;
+    toast('📖 Ingreso completado con la factura: revisalo antes de guardar', 'ok');
+    render();
   }
   function obsControlDe(a) { return a._obsControl != null ? a._obsControl : (a.control && (a.control.obsBorrador != null ? a.control.obsBorrador : a.control.obs)) || ''; }
   function htmlTotales(tt) { return `Total: ${tt.esperado} unidades esperadas${tt.recibido != null ? ` · ${tt.recibido} llegaron` : ''}`; }
@@ -371,12 +427,13 @@
 
   // ── Acciones ──
   function nuevoIngreso() {
+    archivoNuevo = null; lectura = null;
     actual = { _nuevo: true, id: nuevoId('ing_'), fecha: hoyISO(), factura: '', proveedor: '', transporte: '', obs: '', items: [], estado: 'pendiente' };
     vista = 'editar'; buscarEn = null; render();
   }
   function abrir(id) {
     const x = lista.find(y => y.id === id); if (!x) return;
-    marcadoControl = null;
+    marcadoControl = null; archivoNuevo = null; lectura = null;
     actual = JSON.parse(JSON.stringify(x));
     vista = x.estado === 'controlado' ? 'ver' : 'controlar';
     render();
@@ -429,8 +486,15 @@
     const o = limpiarParaGuardar(actual);
     const esNuevo = !!actual._nuevo;
     if (esNuevo) { o.creado = ahora; o.creadoPor = yo; o.creadoPorUid = miUid(); } else { o.editado = ahora; o.editadoPor = yo; }
+    const archViejo = archivoNuevo && actual.archivo ? actual.archivo.id : null;
+    if (archivoNuevo && window.FacturaIngreso) {
+      try { o.archivo = await window.FacturaIngreso.subir(H.fb(), nuevoId('arch_'), o.id, archivoNuevo, yo); }
+      catch (e) { console.error(e); toast('No se pudo subir la factura: ' + (e.message || e) + '. Probá de nuevo.', 'err'); guardando = false; render(); return; }
+    }
     try {
       await guardarDoc(o);
+      archivoNuevo = null; lectura = null;
+      if (archViejo) window.FacturaIngreso.borrar(H.fb(), archViejo).catch(() => {});
       await sumarALista('proveedores', o.proveedor); await sumarALista('transportes', o.transporte);
       toast(esNuevo ? '📥 Ingreso cargado: queda pendiente de control' : '💾 Cambios guardados', 'ok');
       if (esNuevo) avisar(o.id, 'nuevo');
@@ -470,7 +534,8 @@
   async function eliminar() {
     if (actual.estado === 'controlado' && !H.isAdmin()) return;
     if (!confirm(`¿Eliminar el ingreso de la factura ${actual.factura || '—'} (${actual.proveedor || '—'})? No se puede deshacer.`)) return;
-    try { const { db, doc, deleteDoc } = H.fb(); await deleteDoc(doc(db, 'ingresos', actual.id)); lista = lista.filter(x => x.id !== actual.id); actual = null; vista = 'lista'; toast('Ingreso eliminado', 'ok'); render(); }
+    try { const { db, doc, deleteDoc } = H.fb(); await deleteDoc(doc(db, 'ingresos', actual.id));
+      if (actual.archivo && window.FacturaIngreso) window.FacturaIngreso.borrar(H.fb(), actual.archivo.id).catch(() => {}); lista = lista.filter(x => x.id !== actual.id); actual = null; vista = 'lista'; toast('Ingreso eliminado', 'ok'); render(); }
     catch (e) { console.error(e); toast('No se pudo eliminar', 'err'); }
   }
 
@@ -543,7 +608,9 @@
   function enlazar() {
     const box = el('ingContent'); if (!box || box._ing) return; box._ing = true;
     box.addEventListener('change', e => {
-      const t = e.target; if (!t.dataset || !t.dataset.av || !misAvisos) return;
+      const t = e.target;
+      if (t.dataset && t.dataset.iarch) { const f = t.files && t.files[0]; if (f) { if (f.size > 8 * 1024 * 1024 && !/^image\//.test(f.type)) { toast('El archivo pesa más de 8 MB', 'err'); return; } elegirArchivo(f); } return; }
+      if (!t.dataset || !t.dataset.av || !misAvisos) return;
       misAvisos = { ...misAvisos, [t.dataset.av]: t.checked }; guardarMisAvisos();
     });
     box.addEventListener('click', e => {
@@ -571,6 +638,9 @@
       else if (a === 'reabrir') reabrir();
       else if (a === 'eliminar') eliminar();
       else if (a === 'imprimir') imprimir(v);
+      else if (a === 'aplicarLectura') aplicarLectura();
+      else if (a === 'cerrarLectura') { lectura = null; render(); }
+      else if (a === 'verFactura') { if (actual && actual.archivo && window.FacturaIngreso) window.FacturaIngreso.ver(H.fb(), actual.archivo.id).catch(err => toast('No se pudo abrir la factura: ' + (err.message || err), 'err')); }
     });
     box.addEventListener('input', e => {
       const t = e.target;
@@ -611,6 +681,7 @@
     detener,
     // Hay un ingreso abierto cargándose o controlándose (la app no se recarga sola en ese momento)
     enEdicion: () => !!actual && (vista === 'editar' || vista === 'controlar'),
+    _factura: { elegirArchivo, aplicarLectura, get lectura() { return lectura; }, get actual() { return actual; }, nuevo: () => nuevoIngreso() },
     // Cantidad de ingresos pendientes de control (lo que muestra la pestaña)
     pendientes: () => pend.length,
     // Al tocar un aviso de ingreso: abre la pestaña (y el ingreso, si se sabe cuál)
