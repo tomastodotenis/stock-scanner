@@ -268,14 +268,15 @@
       : `<div style="flex:1;min-width:150px;font-size:.74rem;font-weight:700;">${lbl}<div style="font-size:.95rem;font-weight:600;">${esc(k === 'fecha' ? fechaAR(a[k]) : a[k]) || '—'}</div></div>`;
     const cab = `<div style="display:flex;gap:10px;flex-wrap:wrap;">${campo('fecha', 'Fecha', 'type="date"')}${campo('factura', 'N° de factura')}${campo('proveedor', 'Proveedor', 'list="ingDlProv" autocomplete="off"')}${campo('transporte', 'Transporte', 'list="ingDlTrans" autocomplete="off"')}</div>
       <datalist id="ingDlProv">${opciones(listas.proveedores)}</datalist><datalist id="ingDlTrans">${opciones(listas.transportes)}</datalist>`;
-    const FI = window.FacturaIngreso;
+    // Adjuntar/leer la factura (en la app real y en Prueba)
+    const FI = window.FacturaIngreso || null;
     let fac = '';
     if (FI && ed) {
       const yaTiene = a.archivo ? `<button class="btn btn-ghost btn-sm" data-ia="verFactura">📎 Ver factura (${esc(a.archivo.nombre || 'archivo')})</button>` : '';
       const nueva = archivoNuevo ? `<span style="font-size:.78rem;">📎 <b>${esc(archivoNuevo.name)}</b> (se guarda al tocar Guardar)</span>` : '';
-      fac = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px dashed var(--border);border-radius:9px;">
+      fac = `<div data-isoltar="1" title="También podés arrastrar el archivo y soltarlo acá" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px dashed var(--border);border-radius:9px;">
           <label class="btn btn-ghost btn-sm" style="cursor:pointer;">📎 ${a.archivo || archivoNuevo ? 'Cambiar' : 'Adjuntar'} factura (PDF o foto)<input type="file" data-iarch="1" accept="application/pdf,image/*" style="display:none;"></label>
-          ${yaTiene}${nueva}${leyendo ? '<span style="font-size:.78rem;">⏳ Leyendo la factura…</span>' : ''}</div>
+          ${yaTiene}${nueva}${leyendo ? '<span style="font-size:.78rem;">⏳ Leyendo la factura…</span>' : ''}${!archivoNuevo && !leyendo ? '<span style="font-size:.74rem;color:var(--muted);">o arrastralo y soltalo acá</span>' : ''}</div>
         ${lectura ? htmlLectura() : ''}`;
     } else if (FI && a.archivo) fac = `<div><button class="btn btn-ghost btn-sm" data-ia="verFactura">📎 Ver factura (${esc(a.archivo.nombre || 'archivo')})</button></div>`;
     const est = a._nuevo ? '' : `<div style="font-size:.76rem;color:var(--muted);">${esc(estadoTxt(a))} · cargó ${esc(a.creadoPor || '—')} el ${esc(fechaHoraAR(a.creado))}${a.control ? ` · controló ${esc(a.control.por)} el ${esc(fechaHoraAR(a.control.fecha))}` : ''}</div>`;
@@ -309,13 +310,15 @@
     const l = lectura;
     if (l.noSePuede) return `<div style="font-size:.8rem;padding:8px 10px;border-radius:8px;background:var(--surface2);">ℹ️ ${esc(l.noSePuede)}</div>`;
     const u = l.items.reduce((n, it) => n + it.talles.reduce((m, t) => m + t.esperado, 0), 0);
-    const cab = [l.factura && `Factura <b>${esc(l.factura)}</b>`, l.proveedor && `de <b>${esc(l.proveedor)}</b>`, l.fecha && `del ${esc(fechaAR(l.fecha))}`].filter(Boolean).join(' ');
+    const cab = [l.factura && `Factura <b>${esc(l.factura)}</b>`, l.proveedor && `de <b>${esc(l.proveedor)}</b>${l.provDeducido ? ' <span style="color:var(--muted);">(por la marca de los productos; la factura no lo dice)</span>' : ''}`, l.fecha && `del ${esc(fechaAR(l.fecha))}`].filter(Boolean).join(' ');
     const prods = l.items.length ? `<div style="margin-top:4px;">${l.items.map(it => `• ${esc(it.nombre)}: ${it.talles.map(t => `${esc(t.talle)} ×${t.esperado}`).join(', ')}`).join('<br>')}</div>` : '';
+    const nl = l.nuevos || [], un = nl.reduce((n, it) => n + it.talles.reduce((m, t) => m + t.esperado, 0), 0);
+    const nuevos = nl.length ? `<div style="margin-top:6px;">🆕 <b>${nl.length} producto${nl.length === 1 ? '' : 's'} que todavía no ${nl.length === 1 ? 'está' : 'están'} en el catálogo</b> (${un} unidades): ${nl.length === 1 ? 'se carga' : 'se cargan'} como ingreso nuevo, con el nombre de la factura (podés corregirlo).<div style="margin-top:3px;">${nl.map(it => `• ${esc(it.nombre)}${it.codigo ? ` <span style="color:var(--muted);">(${esc(it.codigo)})</span>` : ''}: ${it.talles.map(t => `${esc(t.talle)} ×${t.esperado}`).join(', ')}`).join('<br>')}</div></div>` : '';
     const sin = l.sinReconocer.length ? `<details style="margin-top:6px;"><summary>⚠️ ${l.sinReconocer.length} ${l.sinReconocer.length === 1 ? 'renglón' : 'renglones'} de productos que no se reconocieron (cargalos a mano)</summary><div style="font-family:monospace;font-size:.72rem;white-space:pre-wrap;margin-top:4px;">${l.sinReconocer.map(esc).join('\n')}</div></details>` : '';
     return `<div style="font-size:.8rem;padding:9px 11px;border-radius:9px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);">
         📖 <b>Leí la factura:</b> ${cab || 'no encontré número ni proveedor'}. ${l.items.length ? `Reconocí <b>${l.items.length} producto${l.items.length === 1 ? '' : 's'}</b> (${u} unidades).` : 'No reconocí productos del catálogo.'}
-        ${prods}${sin}
-        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">${(l.items.length || l.factura || l.proveedor) ? '<button class="btn btn-primary btn-sm" data-ia="aplicarLectura">✅ Completar el ingreso con esto</button>' : ''}<button class="btn btn-ghost btn-sm" data-ia="cerrarLectura">Cerrar</button></div>
+        ${prods}${nuevos}${sin}
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">${(l.items.length || (l.nuevos || []).length || l.factura || l.proveedor) ? '<button class="btn btn-primary btn-sm" data-ia="aplicarLectura">✅ Completar el ingreso con esto</button>' : ''}<button class="btn btn-ghost btn-sm" data-ia="cerrarLectura">Cerrar</button></div>
       </div>`;
   }
   async function elegirArchivo(file) {
@@ -324,17 +327,33 @@
     const FI = window.FacturaIngreso; if (!FI) { render(); return; }
     leyendo = true; render();
     try {
-      const cat = H.catalog() || {};
-      const buscar = c => { const e = cat[c]; return e && e.name && e.canonical ? { nombre: e.name, talle: e.talle || '', key: e.canonical, sku: e.sku || '' } : null; };
-      lectura = await FI.leer(file, buscar, listas.proveedores);
+      lectura = await FI.leer(file, H.catalog() || {}, listas.proveedores);
+      if (lectura && !lectura.noSePuede && !lectura.proveedor) { const p = proveedorPorMarca(lectura); if (p) { lectura.proveedor = p; lectura.provDeducido = true; } }
     } catch (e) { console.error(e); lectura = { noSePuede: 'No se pudo leer la factura (' + (e.message || e) + '). Queda adjunta igual.' }; }
     leyendo = false; render();
   }
+  // Facturas que no traen el nombre del proveedor en el texto (ej. el logo es una imagen):
+  // se deduce por la marca de los productos, mirando a qué proveedor se le compró esa marca en ingresos anteriores
+  function proveedorPorMarca(l) {
+    const marcas = {};
+    (l.items || []).forEach(it => (it.talles || []).forEach(t => { const m = String(t.sku || '').slice(0, 3).toUpperCase(); if (/^[A-Z]{3}$/.test(m)) marcas[m] = (marcas[m] || 0) + (t.esperado || 1); }));
+    if (!Object.keys(marcas).length) return '';
+    const votos = {};
+    for (const ing of lista) {
+      const p = String(ing.proveedor || '').trim(); if (!p) continue;
+      for (const it of (ing.items || [])) for (const t of (it.talles || [])) { const m = String(t.sku || '').slice(0, 3).toUpperCase(); if (marcas[m]) votos[p] = (votos[p] || 0) + marcas[m]; }
+    }
+    const mejor = Object.entries(votos).sort((a, b) => b[1] - a[1])[0];
+    return mejor ? mejor[0] : '';
+  }
   function aplicarLectura() {
     const l = lectura; if (!l || !actual) return;
-    if (l.factura && !String(actual.factura || '').trim()) actual.factura = l.factura;
-    if (l.proveedor && !String(actual.proveedor || '').trim()) actual.proveedor = l.proveedor;
-    if (l.fecha && (!actual.fecha || actual._nuevo)) actual.fecha = l.fecha;
+    // se completa lo que está vacío, o lo que había puesto una lectura anterior (si se cambió la factura adjunta)
+    const prev = actual._deLectura || {};
+    const poner = k => { if (!l[k]) return; const v = String(actual[k] || '').trim(); if (!v || v === prev[k]) actual[k] = l[k]; };
+    poner('factura'); poner('proveedor');
+    if (l.fecha && (!actual.fecha || actual._nuevo || actual.fecha === prev.fecha)) actual.fecha = l.fecha;
+    actual._deLectura = { factura: actual.factura, proveedor: actual.proveedor, fecha: actual.fecha };
     for (const li of l.items) {
       let it = actual.items.find(x => x.nombre === li.nombre);
       if (!it) { it = { id: nuevoId('it_'), tipo: 'repo', nombre: li.nombre, talles: [] }; actual.items.push(it); }
@@ -342,6 +361,16 @@
         const ya = it.talles.find(x => (t.key && x.key === t.key) || norm(x.talle) === norm(t.talle));
         if (ya) ya.esperado = t.esperado;
         else it.talles.push({ talle: t.talle, key: t.key, sku: t.sku, esperado: t.esperado, recibido: null, reparto: {} });
+      }
+      it.talles.sort((a, b) => talleCmp(a.talle, b.talle));
+    }
+    for (const ln of (l.nuevos || [])) {
+      const nombre = ln.nombre + (ln.codigo ? ` (cód. ${ln.codigo})` : '');
+      let it = actual.items.find(x => x.tipo === 'nuevo' && x.nombre === nombre);
+      if (!it) { it = { id: nuevoId('it_'), tipo: 'nuevo', nombre, talles: [] }; actual.items.push(it); }
+      for (const t of ln.talles) {
+        const ya = it.talles.find(x => norm(x.talle) === norm(t.talle));
+        if (ya) ya.esperado = t.esperado; else it.talles.push({ talle: t.talle, key: null, sku: '', esperado: t.esperado, recibido: null, reparto: {} });
       }
       it.talles.sort((a, b) => talleCmp(a.talle, b.talle));
     }
@@ -472,7 +501,7 @@
     return p;
   }
   function limpiarParaGuardar(a) {
-    const o = JSON.parse(JSON.stringify(a)); delete o._nuevo; delete o._obsControl;
+    const o = JSON.parse(JSON.stringify(a)); delete o._nuevo; delete o._obsControl; delete o._deLectura;
     o.items = o.items.map(it => ({ ...it, talles: it.talles.filter(t => t.esperado > 0 || (t.recibido != null && t.recibido > 0)).map(t => { repartir(t); return t; }) })).filter(it => it.talles.length);
     o.conDif = conDiferencias(o);
     o.totales = totales(o);
@@ -607,9 +636,20 @@
   // ── Eventos (delegados en el contenedor) ──
   function enlazar() {
     const box = el('ingContent'); if (!box || box._ing) return; box._ing = true;
+    const tomarArchivo = f => {
+      if (!f) return;
+      if (!/^application\/pdf$|^image\//.test(f.type) && !/\.pdf$/i.test(f.name || '')) { toast('Tiene que ser un PDF o una foto', 'err'); return; }
+      if (f.size > 8 * 1024 * 1024 && !/^image\//.test(f.type)) { toast('El archivo pesa más de 8 MB', 'err'); return; }
+      elegirArchivo(f);
+    };
+    // Arrastrar y soltar la factura sobre el recuadro de adjuntar (se marca mientras se arrastra encima)
+    const zona = e => e.target.closest && e.target.closest('[data-isoltar]');
+    box.addEventListener('dragover', e => { const z = zona(e); if (!z) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; z.style.borderColor = 'var(--accent, #22c55e)'; z.style.background = 'rgba(34,197,94,.08)'; });
+    box.addEventListener('dragleave', e => { const z = zona(e); if (z && !z.contains(e.relatedTarget)) { z.style.borderColor = ''; z.style.background = ''; } });
+    box.addEventListener('drop', e => { const z = zona(e); if (!z) return; e.preventDefault(); z.style.borderColor = ''; z.style.background = ''; tomarArchivo(e.dataTransfer.files && e.dataTransfer.files[0]); });
     box.addEventListener('change', e => {
       const t = e.target;
-      if (t.dataset && t.dataset.iarch) { const f = t.files && t.files[0]; if (f) { if (f.size > 8 * 1024 * 1024 && !/^image\//.test(f.type)) { toast('El archivo pesa más de 8 MB', 'err'); return; } elegirArchivo(f); } return; }
+      if (t.dataset && t.dataset.iarch) { tomarArchivo(t.files && t.files[0]); return; }
       if (!t.dataset || !t.dataset.av || !misAvisos) return;
       misAvisos = { ...misAvisos, [t.dataset.av]: t.checked }; guardarMisAvisos();
     });
