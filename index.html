@@ -1633,7 +1633,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026121802';
+const APP_BUILD = '2026121804';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -7464,7 +7464,7 @@ window.pregRender=function(){
     const borr=pregBorrador[q.id]!==undefined?pregBorrador[q.id]:(q.sugerencia||'');
     const env=!!pregEnviando[q.id];
     const nota=q.sugerencia?'<span style="color:var(--blue-text);">✨ Respuesta sugerida automáticamente: revisala antes de enviar.</span>':`<span>Sin sugerencia automática${q.motivo?' ('+_esc(q.motivo)+')':''}.</span>`;
-    const talles=(q.tallesConStock||[]).length?`<div class="rsku">Talles con stock: ${q.tallesConStock.map(_esc).join(', ')}</div>`:'';
+    const talles=pregTallesHTML(q);
     return `<div class="stbl-row" style="grid-template-columns:1fr;gap:6px;" data-preg="${q.id}">
       <div style="display:flex;gap:9px;align-items:flex-start;">
         <div style="width:76px;height:76px;border-radius:8px;border:1px solid var(--border);background:#fff;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;">${q.foto?`<img src="${_esc(String(q.foto).replace(/^http:/,'https:'))}" alt="" onerror="pregFotoError(this)" style="width:100%;height:100%;object-fit:contain;">`:'<span style="font-size:1.6rem;">🖼️</span>'}</div>
@@ -7526,6 +7526,47 @@ function pregAntHtml(q){
     a.map(x=>`<div><div style="color:var(--muted);font-size:.68rem;">${_esc(new Date(x.fecha).toLocaleDateString('es-AR'))} · ${_esc(x.titulo||x.item_id)}</div>
       <div>“${_esc(x.texto)}”</div>${x.respuesta?`<div style="color:var(--blue-text);">↳ ${_esc(x.respuesta)}</div>`:'<div style="color:var(--muted);">↳ sin responder</div>'}</div>`).join('')+
     `<div><button class="btn btn-ghost btn-sm" onclick="pregAnt[${q.id}]=undefined;pregRender()">Ocultar</button></div></div>`;
+}
+// Todos los talles del modelo (mismo producto del catálogo). Muchas publicaciones son de un solo talle:
+// así se ve qué otros talles hay para ofrecerle al comprador. La cantidad es lo que está a la venta en MeLi
+// (cada talle en su publicación); mientras eso carga, o si no tiene publicación, se usa el stock de la app.
+let _pregIdx=null,_pregIdxCat=null;const pregDisp={},pregDispPidiendo={};
+function pregTallesModelo(sku){
+  if(!sku||!catalog)return null;
+  if(_pregIdxCat!==catalog){_pregIdxCat=catalog;_pregIdx=new Map();
+    for(const e of Object.values(catalog)){if(!e||!e.name||!e.canonical)continue;const n=String(e.name).trim().toLowerCase();if(!_pregIdx.has(n))_pregIdx.set(n,new Map());_pregIdx.get(n).set(e.canonical,e);}}
+  const e=catalog[sku]||catalog[String(sku).toUpperCase()];if(!e||!e.name)return null;
+  const vars=[..._pregIdx.get(String(e.name).trim().toLowerCase()).values()];
+  const num=t=>{const m=String(t||'').replace(',','.').match(/\d+(\.\d+)?/);return m?parseFloat(m[0]):9999;};
+  return vars.map(v=>({talle:v.talle||'(sin talle)',sku:v.sku||'',stockApp:Object.keys(stockDB||{}).reduce((n,d)=>n+(((stockDB[d]||{})[v.canonical])||0),0),este:v.canonical===e.canonical||v.sku===sku}))
+    .sort((a,b)=>num(a.talle)-num(b.talle)||String(a.talle).localeCompare(String(b.talle),'es',{numeric:true}));
+}
+async function pregPedirDisp(skus){
+  const faltan=skus.filter(k=>k&&!(k in pregDisp)&&!pregDispPidiendo[k]);if(!faltan.length)return;
+  faltan.forEach(k=>pregDispPidiendo[k]=1);
+  try{
+    for(let i=0;i<faltan.length;i+=20){
+      const r=await fetch(`${MELI_WORKER_URL}/fotos/sku?skus=${faltan.slice(i,i+20).map(encodeURIComponent).join(',')}`);
+      const d=r.ok?await r.json():{};
+      for(const [k,v] of Object.entries(d.fotos||{}))pregDisp[k]=v.sinPublicacion?null:(v.disponible||0);
+    }
+  }catch(e){}
+  faltan.forEach(k=>{delete pregDispPidiendo[k];if(!(k in pregDisp))pregDisp[k]=null;}); // se pide una sola vez (si no, se queda con el stock de la app)
+  pregRender();
+}
+function pregTallesHTML(q){
+  const vs=pregTallesModelo(q.sku);
+  if(vs&&vs.length&&!(vs.length===1&&vs[0].talle==='(sin talle)')){
+    pregPedirDisp(vs.map(v=>v.sku));
+    const chips=vs.map(v=>{
+      const meli=v.sku in pregDisp?pregDisp[v.sku]:undefined; // número = a la venta en MeLi; null = sin publicación
+      const n=meli!=null?meli:v.stockApp, hay=n>0;
+      const tit=`${meli===undefined?'MeLi: cargando…':meli===null?'Sin publicación en MeLi':'A la venta en MeLi: '+meli} · Stock en la app: ${v.stockApp}`;
+      return `<span title="${_esc(tit)}" style="display:inline-block;padding:1px 7px;margin:2px 3px 0 0;border-radius:10px;border:1px solid ${v.este?'var(--accent-line,#9acd32)':'var(--border)'};${hay?'font-weight:700;':'opacity:.45;text-decoration:line-through;'}">${_esc(v.talle)}${hay?` <span style="font-weight:400;color:var(--muted);">(${n})</span>`:''}</span>`;
+    }).join('');
+    return `<div class="rsku" style="line-height:1.7;">Talles del modelo: ${chips}</div>`;
+  }
+  return (q.tallesConStock||[]).length?`<div class="rsku">Talles con stock: ${q.tallesConStock.map(_esc).join(', ')}</div>`:'';
 }
 window.pregVerAnteriores=async function(id){
   if(!currentUser)return;
