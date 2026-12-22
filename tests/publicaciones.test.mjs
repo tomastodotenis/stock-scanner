@@ -36,11 +36,13 @@ test('Publicaciones: carpetas → lista para publicar; se tildan (tachadas, con 
       const chk = document.querySelector(`.pub-chk[data-id="${ids[0]}"]`); chk.checked = true; chk.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise(r => setTimeout(r, 0));
       const hecha = document.querySelector('#pubHechas .pub-fila');
-      return { deInput, sola, cuantas: ids.length, ordenPend, tab: document.querySelector('.tab[data-tab="publicaciones"]').textContent,
+      const titulos = [document.getElementById('pubTitPend').textContent, document.getElementById('pubTitListas').textContent];
+      return { titulos, deInput, sola, cuantas: ids.length, ordenPend, tab: document.querySelector('.tab[data-tab="publicaciones"]').textContent,
         hechaTachada: hecha.classList.contains('pub-hecha'), hechaTxt: hecha.textContent.replace(/\s+/g, ' '),
         guardadoHoka: { publicado: guardado[ids[0]].publicado, por: guardado[ids[0]].publicadoPor, tieneHora: !!guardado[ids[0]].publicadoEn },
         repetido: toasts.some(([m]) => /1 ya estaban/.test(m)), escapa: /Joma Spin &lt;Amarilla&gt;/.test(document.getElementById('pubPend').innerHTML) };
     });
+    assert.deepEqual(r.titulos, ['📸 Fotos subidas a Drive (2)', '✅ Listas para publicar (1)']);
     assert.deepEqual(r.deInput, ['Hoka Bondi 9 Negro', 'Joma Spin <Amarilla>']);
     assert.deepEqual(r.sola, ['Paleta Dunlop'], 'si la carpeta tiene las fotos sueltas, es una sola publicación');
     assert.equal(r.cuantas, 3);

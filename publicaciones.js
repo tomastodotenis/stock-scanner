@@ -1,6 +1,7 @@
-// Publicaciones para MeLi: lista de las carpetas de fotos que ya están editadas y subidas a Drive, listas para publicar.
+// Publicaciones para MeLi: lista de las carpetas de fotos que ya están editadas y subidas a Drive ("Fotos subidas a Drive").
+// Quien la ve arma la ficha técnica impresa (talles, color, género, SKU, tipo…) y la tilda: pasa a "Listas para publicar".
 // Tomi arrastra las carpetas (o las elige, o pega los nombres) y solo se toma el NOMBRE de cada carpeta: las fotos siguen en Drive.
-// Quien publica va tildando: queda tachada con quién y cuándo. Cada una puede tener una nota y marcarse como urgente.
+// Al tildarla queda tachada con quién y cuándo. Cada una puede tener una nota y marcarse como urgente.
 // Firestore: publicaciones/{id} = { titulo, nota, urgente, creadoPor, creadoEn(ms), publicado, publicadoPor, publicadoEn(ms) }
 // (la regla general de la base ya permite a cualquier cuenta habilitada).
 // Módulo aislado: lo que necesita de index.html llega por iniciar({...}).
@@ -48,7 +49,7 @@
       const k = norm(t); if (vistos.has(k)) continue; vistos.add(k);
       if (ya.has(k)) repetidos.push(t); else nuevos.push(t);
     }
-    if (!nuevos.length) { H.toast(repetidos.length ? 'Esas carpetas ya están en la lista para publicar' : 'No se encontraron carpetas', 'err'); return 0; }
+    if (!nuevos.length) { H.toast(repetidos.length ? 'Esas carpetas ya están en Fotos subidas a Drive' : 'No se encontraron carpetas', 'err'); return 0; }
     const ahora = Date.now(), quien = H.nombreYo();
     const { db, doc, writeBatch, setDoc } = H.fb();
     const filas = nuevos.map((titulo, i) => ({ id: nuevoId() + i, titulo, nota: '', urgente: false, creadoPor: quien, creadoEn: ahora + i, publicado: false }));
@@ -56,7 +57,7 @@
     try {
       if (writeBatch) { const b = writeBatch(db); filas.forEach(({ id, ...f }) => b.set(doc(db, 'publicaciones', id), f)); await b.commit(); }
       else await Promise.all(filas.map(({ id, ...f }) => setDoc(doc(db, 'publicaciones', id), f)));
-      H.toast(`📸 ${filas.length} ${filas.length === 1 ? 'carpeta agregada' : 'carpetas agregadas'} para publicar` + (repetidos.length ? ` (${repetidos.length} ya estaban)` : ''), 'ok');
+      H.toast(`📸 ${filas.length} ${filas.length === 1 ? 'carpeta agregada' : 'carpetas agregadas'} a Fotos subidas a Drive` + (repetidos.length ? ` (${repetidos.length} ya estaban)` : ''), 'ok');
     } catch (e) { H.toast('No se pudieron guardar: ' + (e.message || e), 'err'); }
     return filas.length;
   }
@@ -117,7 +118,7 @@
   async function borrarPublicadas() {
     if (!H.isAdmin()) return;
     const pubs = Object.values(datos).filter(p => p.publicado);
-    if (!pubs.length || !window.confirm(`¿Sacar de la lista las ${pubs.length} ya publicadas?`)) return;
+    if (!pubs.length || !window.confirm(`¿Sacar de la lista las ${pubs.length} que ya están listas para publicar?`)) return;
     const { db, doc, deleteDoc } = H.fb();
     pubs.forEach(p => delete datos[p.id]); render(); badge();
     await Promise.all(pubs.map(p => deleteDoc(doc(db, 'publicaciones', p.id)).catch(() => { })));
@@ -128,7 +129,7 @@
     if (montado) return; const box = pagina(); if (!box) return; montado = true;
     box.innerHTML = `<div style="padding:13px 15px;display:flex;flex-direction:column;gap:11px;">
       <div class="card pub-zona" id="pubZona" style="padding:10px 13px;border:1px dashed var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:.8rem;flex:1;min-width:180px;">📂 Arrastrá acá las carpetas de fotos listas para publicar (se toma solo el nombre; las fotos siguen en Drive)</span>
+        <span style="font-size:.8rem;flex:1;min-width:180px;">📂 Arrastrá acá las carpetas de fotos que ya subiste a Drive (se toma solo el nombre; las fotos siguen en Drive)</span>
         <label class="btn btn-ghost btn-sm" style="cursor:pointer;">📁 Elegir carpeta<input type="file" id="pubInput" webkitdirectory directory multiple style="display:none;"></label>
         <button class="btn btn-ghost btn-sm" data-pa="pegar">✍️ Escribir nombres</button>
       </div>
@@ -140,8 +141,8 @@
         <div style="position:relative;flex:1;"><span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);">🔍</span>
         <input type="text" id="pubBuscar" class="inp" placeholder="Buscar…" style="padding-left:36px;"></div>
       </div>
-      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);"><span class="slabel" id="pubTitPend">📸 Para publicar</span></div><div id="pubPend"></div></div>
-      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="slabel">✅ Ya publicadas</span><button class="btn btn-ghost btn-sm" data-pa="limpiar" id="pubLimpiar" style="display:none;">🧹 Sacarlas de la lista</button></div><div id="pubHechas"></div></div>
+      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);"><span class="slabel" id="pubTitPend">📸 Fotos subidas a Drive</span></div><div id="pubPend"></div></div>
+      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="slabel" id="pubTitListas">✅ Listas para publicar</span><button class="btn btn-ghost btn-sm" data-pa="limpiar" id="pubLimpiar" style="display:none;">🧹 Sacarlas de la lista</button></div><div id="pubHechas"></div></div>
     </div>`;
     if (!document.getElementById('pubEstilo')) {
       const s = document.createElement('style'); s.id = 'pubEstilo';
@@ -179,7 +180,7 @@
     const meta = p.publicado ? `✅ ${esc(p.publicadoPor || '')} · ${esc(cuando(p.publicadoEn))}` : `Cargada por ${esc(p.creadoPor || '')} · ${esc(cuando(p.creadoEn))}`;
     const acc = p.publicado ? '' : `<button data-pa="urg" data-id="${esc(p.id)}" title="${p.urgente ? 'Sacar urgente' : 'Marcar como urgente'}">${p.urgente ? '🔴' : '⚪'}</button><button data-pa="nota" data-id="${esc(p.id)}" title="Nota">📝</button>`;
     return `<div class="pub-fila${p.publicado ? ' pub-hecha' : ''}${p.urgente && !p.publicado ? ' pub-urg' : ''}" data-pub="${esc(p.id)}">
-      <input type="checkbox" class="pub-chk" data-id="${esc(p.id)}" ${p.publicado ? 'checked' : ''} title="${p.publicado ? 'Destildar (volver a pendiente)' : 'Marcar como publicada'}">
+      <input type="checkbox" class="pub-chk" data-id="${esc(p.id)}" ${p.publicado ? 'checked' : ''} title="${p.publicado ? 'Destildar (vuelve a Fotos subidas a Drive)' : 'Marcar como lista para publicar (ya tiene su ficha)'}">
       <div style="flex:1;min-width:0;"><div class="pub-tit">${p.urgente && !p.publicado ? '<span class="pub-urg-tag">URGENTE</span>' : ''}${esc(p.titulo)}</div>
         ${p.nota ? `<div class="pub-nota">📝 ${esc(p.nota)}</div>` : ''}<div class="pub-meta">${meta}</div></div>
       <div class="pub-acc">${acc}<button data-pa="copiar" data-id="${esc(p.id)}" title="Copiar el nombre (para buscarla en Drive)">📋</button><button data-pa="borrar" data-id="${esc(p.id)}" title="Borrar de la lista">🗑</button></div></div>`;
@@ -191,9 +192,10 @@
     // urgentes primero; después en el orden en que se cargaron (lo más viejo arriba, para publicarlo primero)
     const pend = todas.filter(p => !p.publicado).sort((a, b) => (!!b.urgente - !!a.urgente) || (a.creadoEn || 0) - (b.creadoEn || 0));
     const hechas = todas.filter(p => p.publicado).sort((a, b) => (b.publicadoEn || 0) - (a.publicadoEn || 0)).slice(0, MAX_PUBLICADAS);
-    const tp = document.getElementById('pubTitPend'); if (tp) tp.textContent = `📸 Para publicar (${pend.length})`;
-    document.getElementById('pubPend').innerHTML = !listo ? '<div class="empty"><p>Cargando…</p></div>' : pend.length ? pend.map(fila).join('') : '<div class="empty"><div class="icon">✅</div><p>No hay nada pendiente para publicar.</p></div>';
-    document.getElementById('pubHechas').innerHTML = hechas.length ? hechas.map(fila).join('') : '<div class="empty"><p>Todavía no se tildó ninguna.</p></div>';
+    const tp = document.getElementById('pubTitPend'); if (tp) tp.textContent = `📸 Fotos subidas a Drive (${pend.length})`;
+    const tl = document.getElementById('pubTitListas'); if (tl) tl.textContent = `✅ Listas para publicar (${todas.filter(p => p.publicado).length})`;
+    document.getElementById('pubPend').innerHTML = !listo ? '<div class="empty"><p>Cargando…</p></div>' : pend.length ? pend.map(fila).join('') : '<div class="empty"><div class="icon">✅</div><p>No hay fotos pendientes.</p></div>';
+    document.getElementById('pubHechas').innerHTML = hechas.length ? hechas.map(fila).join('') : '<div class="empty"><p>Todavía no hay ninguna lista para publicar.</p></div>';
     const lim = document.getElementById('pubLimpiar'); if (lim) lim.style.display = H.isAdmin() && Object.values(datos).some(p => p.publicado) ? '' : 'none';
   }
   function badge() {
