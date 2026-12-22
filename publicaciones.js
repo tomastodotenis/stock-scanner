@@ -115,13 +115,14 @@
     try { const { db, doc, deleteDoc } = H.fb(); await deleteDoc(doc(db, 'publicaciones', id)); }
     catch (e) { H.toast('No se pudo borrar: ' + (e.message || e), 'err'); }
   }
+  // Vaciar "Listas para publicar": lo hace quien ya pasó las fichas (cualquier usuario)
   async function borrarPublicadas() {
-    if (!H.isAdmin()) return;
     const pubs = Object.values(datos).filter(p => p.publicado);
-    if (!pubs.length || !window.confirm(`¿Sacar de la lista las ${pubs.length} que ya están listas para publicar?`)) return;
+    if (!pubs.length || !window.confirm(`¿Vaciar "Listas para publicar"? Se borran ${pubs.length === 1 ? 'la que está' : 'las ' + pubs.length + ' que están'} en esa lista.`)) return;
     const { db, doc, deleteDoc } = H.fb();
     pubs.forEach(p => delete datos[p.id]); render(); badge();
     await Promise.all(pubs.map(p => deleteDoc(doc(db, 'publicaciones', p.id)).catch(() => { })));
+    H.toast(`🧹 Listas para publicar vacía (${pubs.length})`, 'ok');
   }
 
   // ── Pantalla ──
@@ -142,7 +143,7 @@
         <input type="text" id="pubBuscar" class="inp" placeholder="Buscar…" style="padding-left:36px;"></div>
       </div>
       <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);"><span class="slabel" id="pubTitPend">📸 Fotos subidas a Drive</span></div><div id="pubPend"></div></div>
-      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="slabel" id="pubTitListas">✅ Listas para publicar</span><button class="btn btn-ghost btn-sm" data-pa="limpiar" id="pubLimpiar" style="display:none;">🧹 Sacarlas de la lista</button></div><div id="pubHechas"></div></div>
+      <div class="stbl"><div style="padding:9px 13px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="slabel" id="pubTitListas">✅ Listas para publicar</span><button class="btn btn-ghost btn-sm" data-pa="limpiar" id="pubLimpiar" style="display:none;" title="Borrar todas las de esta lista (cuando ya se pasaron las fichas)">🧹 Vaciar Listas para publicar</button></div><div id="pubHechas"></div></div>
     </div>`;
     if (!document.getElementById('pubEstilo')) {
       const s = document.createElement('style'); s.id = 'pubEstilo';
@@ -189,14 +190,14 @@
     if (!H) return; montar(); if (!activa()) return;
     const q = norm(document.getElementById('pubBuscar')?.value || '');
     const todas = Object.values(datos).filter(p => !q || norm(p.titulo).includes(q) || norm(p.nota).includes(q));
-    // urgentes primero; después en el orden en que se cargaron (lo más viejo arriba, para publicarlo primero)
+    // urgentes primero; después en el orden en que se cargaron (lo más viejo arriba)
     const pend = todas.filter(p => !p.publicado).sort((a, b) => (!!b.urgente - !!a.urgente) || (a.creadoEn || 0) - (b.creadoEn || 0));
     const hechas = todas.filter(p => p.publicado).sort((a, b) => (b.publicadoEn || 0) - (a.publicadoEn || 0)).slice(0, MAX_PUBLICADAS);
     const tp = document.getElementById('pubTitPend'); if (tp) tp.textContent = `📸 Fotos subidas a Drive (${pend.length})`;
     const tl = document.getElementById('pubTitListas'); if (tl) tl.textContent = `✅ Listas para publicar (${todas.filter(p => p.publicado).length})`;
     document.getElementById('pubPend').innerHTML = !listo ? '<div class="empty"><p>Cargando…</p></div>' : pend.length ? pend.map(fila).join('') : '<div class="empty"><div class="icon">✅</div><p>No hay fotos pendientes.</p></div>';
     document.getElementById('pubHechas').innerHTML = hechas.length ? hechas.map(fila).join('') : '<div class="empty"><p>Todavía no hay ninguna lista para publicar.</p></div>';
-    const lim = document.getElementById('pubLimpiar'); if (lim) lim.style.display = H.isAdmin() && Object.values(datos).some(p => p.publicado) ? '' : 'none';
+    const lim = document.getElementById('pubLimpiar'); if (lim) lim.style.display = Object.values(datos).some(p => p.publicado) ? '' : 'none';
   }
   function badge() {
     const t = document.querySelector('.tab[data-tab="publicaciones"]'); if (!t) return;
