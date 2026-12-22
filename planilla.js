@@ -174,7 +174,7 @@
       let conservadas=0;
       out.forEach(r=>{
         const prev=(previas[clavePl(r)]||[]).shift();
-        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.itemId===r.itemId&&prev.variationId===r.variationId){if(prev.foto){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}else if(prev.fotoSin){r.foto='';r.fotoSin=true;}}r._conservada=true;idsUsados.add(r.id);conservadas++;}
+        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.copiado)r.copiado=prev.copiado;if(prev.etiqImpresa)r.etiqImpresa=prev.etiqImpresa;if(prev.impPlanilla)r.impPlanilla=prev.impPlanilla;if(prev.itemId===r.itemId&&prev.variationId===r.variationId){if(prev.foto){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}else if(prev.fotoSin){r.foto='';r.fotoSin=true;}}r._conservada=true;idsUsados.add(r.id);conservadas++;}
       });
       let nid=0;
       out.forEach(r=>{
@@ -294,7 +294,7 @@
     if(document.getElementById('plFotoEstilo'))return;
     const st=document.createElement('style');st.id='plFotoEstilo';
     st.textContent='.pl-foto{width:44px;height:44px;flex:none;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);cursor:zoom-in}.pl-foto-vacia{display:flex;align-items:center;justify-content:center;font-size:1.1rem;background:var(--surface2,rgba(127,127,127,.12));cursor:default;opacity:.6}'
-      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}.pl-color{font-family:inherit;font-size:.72rem;font-weight:700;color:var(--text);margin-top:3px;white-space:normal;word-break:break-word}.pl-etiq-sel{display:inline-flex;align-items:center;padding:1px 5px;margin-left:4px;vertical-align:middle}.pl-etiq-sel input{margin:0;width:15px;height:15px;cursor:pointer}.stbl-row.pl-marcada{background:rgba(255,230,0,.13)}.pl-copiar{flex:none;border:1px solid var(--border);background:var(--surface,#fff);color:inherit;border-radius:6px;font-size:.68rem;padding:3px 7px;cursor:pointer;white-space:nowrap}';
+      +'.pl-destino{font-size:.72rem;margin-top:3px;padding:4px 7px;border-radius:7px;background:var(--surface2,rgba(127,127,127,.12));line-height:1.35}.pl-destino a{color:inherit;text-decoration:none}.pl-destino b{font-weight:700}.pl-color{font-family:inherit;font-size:.72rem;font-weight:700;color:var(--text);margin-top:3px;white-space:normal;word-break:break-word}.pl-etiq-sel{display:inline-flex;align-items:center;padding:1px 5px;margin-left:4px;vertical-align:middle}.pl-etiq-sel input{margin:0;width:15px;height:15px;cursor:pointer}.stbl-row.pl-marcada{background:rgba(255,230,0,.13)}.pl-copiado{background:rgba(34,197,94,.14)!important;border-color:rgba(34,197,94,.55)!important}.pl-copiar{flex:none;border:1px solid var(--border);background:var(--surface,#fff);color:inherit;border-radius:6px;font-size:.68rem;padding:3px 7px;cursor:pointer;white-space:nowrap}';
     document.head.appendChild(st);
   }
 
@@ -313,7 +313,9 @@
     const k={
       sector:(a,b)=>cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
       dep_sector:(a,b)=>cmp(a.deposito||'\uffff',b.deposito||'\uffff')||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
-      titulo:(a,b)=>cmp(a.titulo,b.titulo)||cmp(a.variante,b.variante)
+      titulo:(a,b)=>cmp(a.titulo,b.titulo)||cmp(a.variante,b.variante),
+      // planta alta primero, después la baja; dentro de cada planta, por estante y sector
+      planta:(a,b)=>{const pa=r=>({PA:0,PB:1}[(partesSector(r)[0]||{}).planta]??2);return (pa(a)-pa(b))||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo);}
     }[o];
     const base=k?arr.slice().sort(k):arr;
     // lo ya juntado va al final (tachado), lo que falta buscar queda arriba
@@ -335,15 +337,47 @@
   }
   const enDia=r=>fDia==='todos'||diaDe(r)===fDia;
   const enTipo=r=>fTipo==='todos'||tipoDe(r)===fTipo;
+  // Estantes: el sector se llama "1H-PA-M1A-E1" (Soler) o "1A-E2" / "1-P1-E1" (Local): el estante es la primera parte
+  // y la planta (PA alta / PB baja) la parte "PA"/"PB". Una venta con stock en varios lugares tiene "sector A + sector B".
+  function partesSector(r){
+    return String(r.sector||'').split('+').map(x=>x.trim()).filter(x=>x&&x!=='—'&&x!=='Sin sector').map(x=>{
+      const seg=x.toUpperCase().split('-').map(y=>y.trim());
+      return {estante:seg[0]||'',planta:seg.find(y=>/^P[AB]$/.test(y))||''};
+    });
+  }
+  const valSel=id=>document.getElementById(id)?.value||'';
+  function enEstante(r){
+    const e=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
+    if(!e&&!pl)return true;
+    return partesSector(r).some(x=>(!e||x.estante===e)&&(!pl||x.planta===pl));
+  }
+  // Arma los desplegables de estante y planta con lo que hay en la lista (sin perder lo elegido)
+  function planillaPoblarEstantes(){
+    const col=window._planCol||(window._planCol=new Intl.Collator('es',{numeric:true,sensitivity:'base'}));
+    const ests=new Set(),pls=new Set();
+    planillaData.forEach(r=>partesSector(r).forEach(x=>{if(x.estante)ests.add(x.estante);if(x.planta)pls.add(x.planta);}));
+    const se=document.getElementById('planillaEstFilter'),sp=document.getElementById('planillaPlantaFilter');
+    if(se){
+      const cur=se.value,lista=[...ests].sort((a,b)=>col.compare(a,b));
+      se.innerHTML='<option value="">Todos los estantes</option>'+lista.map(x=>`<option value="${x.replace(/"/g,'&quot;')}">Estante ${x.replace(/</g,'&lt;')}</option>`).join('');
+      se.value=lista.includes(cur)?cur:'';se.style.display=lista.length?'':'none';
+    }
+    if(sp){
+      const cur=sp.value;
+      sp.innerHTML='<option value="">Planta alta y baja</option>'+['PA','PB'].filter(x=>pls.has(x)).map(x=>`<option value="${x}">${x==='PA'?'Planta alta (PA)':'Planta baja (PB)'}</option>`).join('');
+      sp.value=pls.has(cur)?cur:'';sp.style.display=pls.size?'':'none';
+    }
+  }
   function planillaFiltroTxt(){
-    return [fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fTipo!=='todos'?({colecta:'Colecta',flex:'Flex',otros:'Otros envíos'}[fTipo]):''].filter(Boolean).join(' · ');
+    const e=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
+    return [e?'Estante '+e:'',pl?(pl==='PA'?'Planta alta':'Planta baja'):'',fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fTipo!=='todos'?({colecta:'Colecta',flex:'Flex',otros:'Otros envíos'}[fTipo]):''].filter(Boolean).join(' · ');
   }
   function planillaFiltradas(ignorarDep){
     const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');
     const depSel=ignorarDep?'':(document.getElementById('planillaDepFilter')?.value||'');
     return planillaOrdenar(planillaData.filter(r=>{
       if(depSel&&!(r.depIds||[]).includes(depSel))return false;
-      if(!enDia(r)||!enTipo(r))return false;
+      if(!enDia(r)||!enTipo(r)||!enEstante(r))return false;
       if(!q)return true;
       return normPlanilla(r.sku).includes(q)||normPlanilla(r.titulo).includes(q)||normPlanilla(r.variante).includes(q);
     }));
@@ -517,6 +551,7 @@
             if(!zpl.trim())throw new Error('MeLi no dio las etiquetas: '+(errores[0]||'error'));
             const imp=await zebraImprimir(zpl);
             await setDoc(ref,{estado:'impresa',impresora:imp,impresaEn:serverTimestamp(),errores:errores.length?errores:null},{merge:true});
+            marcarEtiqImpresas(t.ships||[]);
             const n=(t.ships||[]).length;
             showToast(`🖨️ ${n} ${plural(n,'etiqueta','etiquetas')} de ${t.por||'otro aparato'} a la Zebra`,'ok');
           }catch(e){
@@ -549,6 +584,13 @@
     arrancarEstacion();pintarEstacion();
     showToast(sinZebra?'✅ Esta PC queda como impresora. Cuando le enchufes la Zebra, imprime sola. Dejá la app abierta.':'✅ Esta PC ahora imprime las etiquetas. Dejá la app abierta.','ok');
   };
+  // Etiquetas ya impresas (o descargadas): el botón pasa a "Reimprimir", como en MeLi. Queda guardado en la Planilla (todos los aparatos).
+  function marcarEtiqImpresas(ships){
+    const set=new Set((ships||[]).map(String));let n=0;
+    planillaData.concat(listasData).forEach(r=>{if(r.shipmentId&&set.has(String(r.shipmentId))&&!r.etiqImpresa){r.etiqImpresa=true;n++;}});
+    if(n){API.guardar();API.render();}
+  }
+  const etiqYaImpresa=r=>r.etiqueta==='impresa'||!!r.etiqImpresa;
   async function mandarAImprimir(ships){
     const {db,doc,collection,setDoc,onSnapshot,serverTimestamp}=D.fb();const u=D.usuario();
     const ref=doc(collection(db,'impresiones'));
@@ -559,7 +601,7 @@
     let fin=null;
     const off=onSnapshot(ref,s=>{
       const d=s.data()||{};
-      if(d.estado==='impresa'){showToast(`✅ Impresas en la Zebra (${d.n||ships.length})`,'ok');refrescarEnUnRato();cerrar();}
+      if(d.estado==='impresa'){showToast(`✅ Impresas en la Zebra (${d.n||ships.length})`,'ok');marcarEtiqImpresas(ships);refrescarEnUnRato();cerrar();}
       else if(d.estado==='error'){showToast('❌ La Zebra no imprimió: '+(d.error||'error'),'err');cerrar();}
     });
     function cerrar(){try{off();}catch(e){}if(fin)clearTimeout(fin);}
@@ -583,8 +625,9 @@
       try{
         const imp=await zebraImprimir(zpl);
         showToast(`🏷️ ${ships.length} ${plural(ships.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+(errores.length?` (algunas fallaron: ${errores[0]})`:''),errores.length?'err':'ok');
+        marcarEtiqImpresas(ships);
       }catch(e){
-        descargarZpl(zpl);
+        descargarZpl(zpl);marcarEtiqImpresas(ships); // al descargarla MeLi también la da por impresa
         showToast(e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo de etiquetas':e.message==='no-imprimio'?'La Zebra no tomó la impresión: se descargó el archivo de etiquetas (.zpl)':'No está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)','err');
       }
       refrescarEnUnRato(); // MeLi tarda unos segundos en pasarlas a "impresa"
@@ -602,7 +645,10 @@
     const nSel=selEtiq.size;
     const btnEt=document.getElementById('planillaBtnEtiquetas');
     if(btnEt&&!btnEt.disabled){
-      btnEt.textContent=nSel?`🏷️ Imprimir marcadas (${nSel})`:`🏷️ Etiquetas Zebra (${enLista.size})`;
+      const filas=planillaData.concat(listasData);
+      const impresa=sh=>filas.some(r=>String(r.shipmentId)===String(sh)&&etiqYaImpresa(r));
+      const grupo=nSel?[...selEtiq]:[...enLista], re=grupo.length&&grupo.every(impresa);
+      btnEt.textContent=nSel?`🏷️ ${re?'Reimprimir':'Imprimir'} marcadas (${nSel})`:`🏷️ ${re?'Reimprimir etiquetas':'Etiquetas Zebra'} (${enLista.size})`;
       btnEt.style.display=(nSel||enLista.size)?'':'none';
     }
     const btnM=document.getElementById('planillaBtnEtiqMarcar');
@@ -661,7 +707,7 @@
       linea=`<div style="font-size:.7rem;color:${col};${vencido?'font-weight:700;':''}">${vencido?'⚠️ Demorado · ':''}${tipo}: ${cuando} ${hora} hs</div>`;
     }
     const marca=r.shipmentId?` <label class="pl-copiar pl-etiq-sel" title="Marcar para imprimir varias juntas"><input type="checkbox" data-envio="${r.shipmentId}" ${selEtiq.has(String(r.shipmentId))?'checked':''} onchange="planillaEtiqSel('${r.shipmentId}',this.checked)"></label>`:'';
-    const btnEt=r.shipmentId?` <button type="button" class="pl-copiar pl-etiq" onclick="planillaEtiquetaUna('${r.id}',this)" title="Imprimir la etiqueta de MeLi en la Zebra">🏷️ ${r.etiqueta==='impresa'?'Reimprimir':'Imprimir'}</button>`:'';
+    const btnEt=r.shipmentId?` <button type="button" class="pl-copiar pl-etiq" onclick="planillaEtiquetaUna('${r.id}',this)" title="Imprimir la etiqueta de MeLi en la Zebra">🏷️ ${etiqYaImpresa(r)?'Reimprimir':'Imprimir'}</button>`:'';
     return `<div style="font-size:.7rem;margin-top:2px;">${etiqueta}${marca}${btnEt}</div>${linea}${planillaDestinoHTML(r)}`;
   }
   // Dirección de entrega (solo Flex), como en "Datos del envío" del detalle de la venta. Tocándola abre el mapa.
@@ -717,7 +763,12 @@
     try{await navigator.clipboard.writeText(txt);ok=true;}catch(e){
       try{const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0;';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,txt.length);ok=document.execCommand('copy');ta.remove();}catch(e2){ok=false;}
     }
-    if(ok){showToast('📋 Copiado: '+(a.calle||'dirección'),'ok');if(btn){const t=btn.textContent;btn.textContent='✓ Copiado';setTimeout(()=>{btn.textContent=t;},1500);}}
+    if(ok){
+      showToast('📋 Copiado: '+(a.calle||'dirección'),'ok');
+      // queda marcado como copiado (en todos los aparatos); se puede volver a copiar las veces que haga falta
+      if(!r.copiado){r.copiado=true;API.guardar();}
+      if(btn){btn.textContent='✅ Copiado';btn.classList.add('pl-copiado');btn.title='Ya se copió. Tocá para copiar de nuevo';}
+    }
     else showToast('No se pudo copiar','err');
   };
   function planillaDestinoHTML(r){
@@ -726,7 +777,8 @@
     const zona=[a.barrio&&a.barrio!==a.ciudad?a.barrio:'',a.ciudad,a.cp?'CP '+a.cp:''].filter(Boolean).join(', ');
     const q=a.lat!=null&&a.lon!=null?`${a.lat},${a.lon}`:[a.calle,a.ciudad,a.provincia,'Argentina'].filter(Boolean).join(', ');
     const mapa=`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-    const copiar=a.calle?`<button type="button" class="pl-copiar" onclick="planillaCopiarCalle('${r.id}',this)" title="Copiar la dirección para mandarla por WhatsApp">📋 Copiar</button>`:'';
+    const copiar=!a.calle?'':r.copiado?`<button type="button" class="pl-copiar pl-copiado" onclick="planillaCopiarCalle('${r.id}',this)" title="Ya se copió. Tocá para copiar de nuevo">✅ Copiado</button>`
+      :`<button type="button" class="pl-copiar" onclick="planillaCopiarCalle('${r.id}',this)" title="Copiar la dirección para mandarla por WhatsApp">📋 Copiar</button>`;
     return `<div class="pl-destino"><a href="${mapa}" target="_blank" rel="noopener" title="Ver en el mapa">📍 <b>${escP(a.calle||'Sin calle')}</b>${zona?' · '+escP(zona):''}</a>`
       +(a.referencia?`<div>📝 ${escP(a.referencia)}</div>`:'')
       +(a.recibe?`<div>👤 Recibe: ${escP(a.recibe)}</div>`:'')+(copiar?`<div style="margin-top:4px;">${copiar}</div>`:'')+'</div>';
@@ -750,7 +802,7 @@
       diaElegido=true;
       if(fDia==='todos'&&planillaData.some(r=>diaDe(r)==='hoy'))fDia='hoy';
     }
-    planillaPoblarDepFiltro();
+    planillaPoblarDepFiltro();planillaPoblarEstantes();
     const filtered=planillaFiltradas();
     const depSel=document.getElementById('planillaDepFilter')?.value||'';
   
@@ -792,7 +844,7 @@
     }else if(aBuscarCard)aBuscarCard.style.display='none';
   
     const btnImp=document.getElementById('planillaBtnImprimir');
-    if(btnImp){const t=planillaFiltroTxt();btnImp.textContent='🖨️ Imprimir'+(t?` · ${t}`:'')+` (${filtered.length})`;}
+    if(btnImp){const t=planillaFiltroTxt();const re=filtered.length&&filtered.every(r=>r.impPlanilla);btnImp.textContent=`🖨️ ${re?'Reimprimir':'Imprimir'}`+(t?` · ${t}`:'')+` (${filtered.length})`;btnImp.title=re?'Esta lista ya se imprimió. Tocá para imprimirla de nuevo':'';}
     botonesEtiq(filtered);
     const list=document.getElementById('planillaList');
     if(!filtered.length){
@@ -841,6 +893,8 @@
     const filas=data.map(r=>`<tr class="${r.checked?'ok':''}"><td class="c">${r.checked?'☑':'☐'}</td><td class="q">${esc(r.unidades)}</td><td class="m">${esc(r.sku)}${planillaColor(r.variante)?`<div class="col">${esc(planillaColor(r.variante))}</div>`:''}</td><td>${esc(r.titulo||'—')}${planillaSinColor(r.variante)?`<div class="v">${esc(typeof r.variante==='string'?planillaSinColor(r.variante):JSON.stringify(r.variante))}</div>`:''}</td><td>${esc(r.deposito)}</td><td class="s">${esc(r.sector)}</td></tr>`).join('');
     const win=window.open('','_blank');
     if(!win){showToast('El navegador bloqueó la ventana de impresión','err');return;}
+    // las filas impresas quedan marcadas: el botón pasa a "Reimprimir" (como en MeLi) en todos los aparatos
+    if(data.some(r=>!r.impPlanilla)){data.forEach(r=>{r.impPlanilla=true;});API.guardar();setTimeout(()=>API.render(),0);}
     win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Planilla de búsqueda — Todo Tenis & Running</title><style>
     body{font-family:Arial,sans-serif;margin:20px;color:#111;}h1{font-size:19px;margin:0 0 3px;}.sub{font-size:12px;color:#555;margin-bottom:12px;}
     table{width:100%;border-collapse:collapse;font-size:12px;}th{background:#111;color:#fff;padding:6px 7px;text-align:left;}td{padding:6px 7px;border-bottom:1px solid #ccc;vertical-align:top;}
