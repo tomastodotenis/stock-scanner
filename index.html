@@ -17,7 +17,7 @@
   <meta name="application-name" content="Tomidoo" />
   <meta name="apple-mobile-web-app-title" content="Tomidoo" />
   <script src="avisos.js?v=1" defer></script>
-  <script src="planilla.js?v=26" defer></script>
+  <script src="planilla.js?v=27" defer></script>
   <script src="fotos-stock.js?v=8" defer></script>
   <script src="deposito.js?v=2" defer></script>
   <script src="ingresos.js?v=9" defer></script>
@@ -1282,13 +1282,17 @@
           <option value="sector">Orden: por sector</option>
           <option value="dep_sector">Orden: depósito y sector</option>
           <option value="titulo">Orden: por título</option>
-          <option value="planta">Orden: planta (PA/PB) y estante</option>
+          <option value="modulos">Orden: por módulos</option>
         </select>
-        <select id="planillaEstFilter" class="inp" style="flex:none;width:auto;min-width:120px;display:none;" onchange="renderPlanilla()" title="Ver solo un estante">
+        <select id="planillaEstFilter" class="inp" style="flex:none;width:auto;min-width:120px;display:none;" onchange="renderPlanilla()" title="Estantes horizontales o verticales">
           <option value="">Todos los estantes</option>
+          <option value="H">Horizontales (H)</option>
+          <option value="V">Verticales (V)</option>
         </select>
-        <select id="planillaPlantaFilter" class="inp" style="flex:none;width:auto;min-width:120px;display:none;" onchange="renderPlanilla()" title="Ver solo planta alta o baja">
-          <option value="">Planta alta y baja</option>
+        <select id="planillaPlantaFilter" class="inp" style="flex:none;width:auto;min-width:120px;display:none;" onchange="renderPlanilla()" title="Planta alta o baja">
+          <option value="">Todas las plantas</option>
+          <option value="PA">Planta Alta (PA)</option>
+          <option value="PB">Planta Baja (PB)</option>
         </select>
       </div>
       <div id="planillaZebraEstado" style="display:flex;align-items:center;gap:8px;font-size:.72rem;color:var(--muted);margin:6px 0;"></div>
@@ -1644,7 +1648,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026122207';
+const APP_BUILD = '2026122208';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.

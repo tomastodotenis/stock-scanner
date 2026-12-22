@@ -314,8 +314,8 @@
       sector:(a,b)=>cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
       dep_sector:(a,b)=>cmp(a.deposito||'\uffff',b.deposito||'\uffff')||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo),
       titulo:(a,b)=>cmp(a.titulo,b.titulo)||cmp(a.variante,b.variante),
-      // planta alta primero, después la baja; dentro de cada planta, por estante y sector
-      planta:(a,b)=>{const pa=r=>({PA:0,PB:1}[(partesSector(r)[0]||{}).planta]??2);return (pa(a)-pa(b))||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo);}
+      // por módulos: 1H, 2H … 6H y después 1V … 4V; dentro de cada módulo, por sector (PA antes que PB). Lo que no es H/V, al final.
+      modulos:(a,b)=>{const k=r=>{const x=partesSector(r)[0]||{};return x.orient?[x.orient==='H'?0:1,x.num]:[2,0];};const ka=k(a),kb=k(b);return (ka[0]-kb[0])||(ka[1]-kb[1])||cmp(sec(a),sec(b))||cmp(a.titulo,b.titulo);}
     }[o];
     const base=k?arr.slice().sort(k):arr;
     // lo ya juntado va al final (tachado), lo que falta buscar queda arriba
@@ -342,35 +342,28 @@
   function partesSector(r){
     return String(r.sector||'').split('+').map(x=>x.trim()).filter(x=>x&&x!=='—'&&x!=='Sin sector').map(x=>{
       const seg=x.toUpperCase().split('-').map(y=>y.trim());
-      return {estante:seg[0]||'',planta:seg.find(y=>/^P[AB]$/.test(y))||''};
+      const m=/^(\d+)([HV])$/.exec(seg[0]||'');
+      return {estante:seg[0]||'',planta:seg.find(y=>/^P[AB]$/.test(y))||'',orient:m?m[2]:'',num:m?+m[1]:0};
     });
   }
   const valSel=id=>document.getElementById(id)?.value||'';
+  // Filtros: estantes horizontales (H) o verticales (V), y planta alta (PA) o baja (PB)
   function enEstante(r){
-    const e=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
-    if(!e&&!pl)return true;
-    return partesSector(r).some(x=>(!e||x.estante===e)&&(!pl||x.planta===pl));
+    const o=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
+    if(!o&&!pl)return true;
+    return partesSector(r).some(x=>(!o||x.orient===o)&&(!pl||x.planta===pl));
   }
-  // Arma los desplegables de estante y planta con lo que hay en la lista (sin perder lo elegido)
+  // Muestra los desplegables solo si hay ventas en estantes H/V o en plantas PA/PB (en el Local no hay)
   function planillaPoblarEstantes(){
-    const col=window._planCol||(window._planCol=new Intl.Collator('es',{numeric:true,sensitivity:'base'}));
-    const ests=new Set(),pls=new Set();
-    planillaData.forEach(r=>partesSector(r).forEach(x=>{if(x.estante)ests.add(x.estante);if(x.planta)pls.add(x.planta);}));
+    let hayHV=false,hayP=false;
+    planillaData.forEach(r=>partesSector(r).forEach(x=>{if(x.orient)hayHV=true;if(x.planta)hayP=true;}));
     const se=document.getElementById('planillaEstFilter'),sp=document.getElementById('planillaPlantaFilter');
-    if(se){
-      const cur=se.value,lista=[...ests].sort((a,b)=>col.compare(a,b));
-      se.innerHTML='<option value="">Todos los estantes</option>'+lista.map(x=>`<option value="${x.replace(/"/g,'&quot;')}">Estante ${x.replace(/</g,'&lt;')}</option>`).join('');
-      se.value=lista.includes(cur)?cur:'';se.style.display=lista.length?'':'none';
-    }
-    if(sp){
-      const cur=sp.value;
-      sp.innerHTML='<option value="">Planta alta y baja</option>'+['PA','PB'].filter(x=>pls.has(x)).map(x=>`<option value="${x}">${x==='PA'?'Planta alta (PA)':'Planta baja (PB)'}</option>`).join('');
-      sp.value=pls.has(cur)?cur:'';sp.style.display=pls.size?'':'none';
-    }
+    if(se){se.style.display=hayHV?'':'none';if(!hayHV)se.value='';}
+    if(sp){sp.style.display=hayP?'':'none';if(!hayP)sp.value='';}
   }
   function planillaFiltroTxt(){
-    const e=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
-    return [e?'Estante '+e:'',pl?(pl==='PA'?'Planta alta':'Planta baja'):'',fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fTipo!=='todos'?({colecta:'Colecta',flex:'Flex',otros:'Otros envíos'}[fTipo]):''].filter(Boolean).join(' · ');
+    const o=valSel('planillaEstFilter'),pl=valSel('planillaPlantaFilter');
+    return [o?(o==='H'?'Horizontales':'Verticales'):'',pl?(pl==='PA'?'Planta Alta':'Planta Baja'):'',fDia!=='todos'?({hoy:'Para hoy',manana:'Mañana',despues:'Más adelante',sin:'Sin fecha'}[fDia]):'',fTipo!=='todos'?({colecta:'Colecta',flex:'Flex',otros:'Otros envíos'}[fTipo]):''].filter(Boolean).join(' · ');
   }
   function planillaFiltradas(ignorarDep){
     const q=normPlanilla(document.getElementById('planillaSearch')?.value||'');

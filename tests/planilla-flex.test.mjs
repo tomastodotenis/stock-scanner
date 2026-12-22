@@ -99,7 +99,7 @@ test('Planilla: etiquetas y planilla ya impresas pasan a "Reimprimir" (como en M
   } finally { await cerrar(); }
 });
 
-test('Planilla: filtrar por estante y planta (PA/PB), y ordenar por planta y estante', async () => {
+test('Planilla: filtrar por horizontales/verticales y planta (PA/PB), y ordenar por módulos', async () => {
   const { page, errores, cerrar } = await abrirApp({});
   try {
     await page.addScriptTag({ path: resolve(raiz, 'planilla.js') });
@@ -111,33 +111,35 @@ test('Planilla: filtrar por estante y planta (PA/PB), y ordenar por planta y est
         { ...base, id: 'a', sku: 'A', titulo: 'A', sector: '2H-PB-M1A-E2' },
         { ...base, id: 'b', sku: 'B', titulo: 'B', sector: '1V-PA-M2B-E1' },
         { ...base, id: 'c', sku: 'C', titulo: 'C', sector: '1H-PB-M3A-E3 + 4A-E2' },
-        { ...base, id: 'd', sku: 'D', titulo: 'D', sector: '10H-PA-M1A-E1' },
+        { ...base, id: 'd', sku: 'D', titulo: 'D', sector: '6H-PA-M1A-E1' },
+        { ...base, id: 'f', sku: 'F', titulo: 'F', sector: '1H-PA-M1A-E1' },
         { ...base, id: 'e', sku: 'E', titulo: 'E', sector: '—' },
       ];
       renderPlanilla();
-      const ops = id => [...document.getElementById(id).options].map(o => o.value);
+      const ops = id => [...document.getElementById(id).options].map(o => o.textContent);
       const ids = () => Planilla._test.filtradas().map(x => x.id).join('');
       const set = (id, v) => { document.getElementById(id).value = v; renderPlanilla(); };
-      const res = { estantes: ops('planillaEstFilter'), plantas: ops('planillaPlantaFilter') };
-      set('planillaEstFilter', '1H'); res.e1H = ids();
-      set('planillaEstFilter', '4A'); res.e4A = ids();
-      set('planillaEstFilter', ''); set('planillaPlantaFilter', 'PB'); res.pb = ids();
-      set('planillaEstFilter', '2H'); res.pb2H = ids();
+      const res = { estantes: ops('planillaEstFilter'), plantas: ops('planillaPlantaFilter'), visibles: ['planillaEstFilter', 'planillaPlantaFilter'].map(id => document.getElementById(id).style.display) };
+      set('planillaEstFilter', 'V'); res.v = ids();
+      set('planillaEstFilter', 'H'); res.h = ids();
+      set('planillaPlantaFilter', 'PB'); res.hpb = ids();
       res.boton = document.getElementById('planillaBtnImprimir').textContent;
-      set('planillaEstFilter', ''); set('planillaPlantaFilter', '');
-      set('planillaOrden', 'planta'); res.orden = ids();
-      set('planillaOrden', 'sector'); res.ordenSector = ids();
+      set('planillaEstFilter', ''); res.pb = ids();
+      set('planillaPlantaFilter', 'PA'); res.pa = ids();
+      set('planillaPlantaFilter', '');
+      set('planillaOrden', 'modulos'); res.orden = ids();
       return res;
     });
-    assert.deepEqual(r.estantes, ['', '1H', '1V', '2H', '4A', '10H']);
-    assert.deepEqual(r.plantas, ['', 'PA', 'PB']);
-    assert.equal(r.e1H, 'c');
-    assert.equal(r.e4A, 'c', 'una venta con stock en dos lugares aparece en los dos estantes');
+    assert.deepEqual(r.estantes, ['Todos los estantes', 'Horizontales (H)', 'Verticales (V)']);
+    assert.deepEqual(r.plantas, ['Todas las plantas', 'Planta Alta (PA)', 'Planta Baja (PB)']);
+    assert.deepEqual(r.visibles, ['', '']);
+    assert.equal(r.v, 'b');
+    assert.equal(r.h, 'acdf');
+    assert.equal(r.hpb, 'ac');
+    assert.match(r.boton, /Horizontales · Planta Baja/);
     assert.equal(r.pb, 'ac');
-    assert.equal(r.pb2H, 'a');
-    assert.match(r.boton, /Estante 2H · Planta baja/);
-    assert.equal(r.orden, 'bdcae', 'planta alta, después baja, y sin sector al final');
-    assert.equal(r.ordenSector, 'cbade', 'por sector: 1H, 1V, 2H, 10H (números en orden)');
+    assert.equal(r.pa, 'bdf');
+    assert.equal(r.orden, 'fcadbe', 'módulos: 1H (PA y PB), 2H, 6H, después 1V; sin sector al final');
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
