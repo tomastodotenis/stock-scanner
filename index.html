@@ -679,7 +679,7 @@
           <button class="btn btn-primary btn-sm" onclick="solNueva()">➕ Nueva solicitud</button>
         </div>
         <div class="stbl">
-          <div style="padding:9px 13px;border-bottom:1px solid var(--border);"><span class="slabel">📥 Pedidos que le hacen a este depósito</span></div>
+          <div style="padding:9px 13px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;"><span class="slabel">📥 Pedidos que le hacen a este depósito</span><button class="btn btn-ghost btn-sm" id="solBtnImpPend" onclick="solImprimirPendientes()" style="display:none;" title="Imprimir en una lista todos los pedidos pendientes o en preparación">🖨️ Imprimir pendientes</button></div>
           <div id="solRecibidas"></div>
         </div>
         <div class="stbl">
@@ -1640,7 +1640,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026122202';
+const APP_BUILD = '2026122203';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -7784,6 +7784,7 @@ window.solRender=function(){
   const vacio='<div class="empty"><p>Sin pedidos.</p></div>';
   // los activos primero
   const ord=a=>a.slice().sort((x,y)=>(solActivo(y)-solActivo(x)));
+  const bip=document.getElementById('solBtnImpPend');if(bip){const n=rec.filter(solActivo).length;bip.style.display=n?'':'none';bip.textContent=`🖨️ Imprimir pendientes (${n})`;}
   document.getElementById('solRecibidas').innerHTML=rec.length?ord(rec).map(x=>solFila(x,true)).join(''):vacio;
   document.getElementById('solEnviadas').innerHTML=env.length?ord(env).map(x=>solFila(x,false)).join(''):vacio;
 };
@@ -7911,6 +7912,48 @@ window.solEnviarSolicitud=async function(){
 
 // ── Detalle ──
 window.solAbrir=function(id){solDetalleId=id;solMostrar('detalle');solRenderDetalle();};
+// ── Imprimir solicitudes como lista para juntar: producto, talle, SKU, sector donde está en el depósito que lo manda,
+// cuánto pidieron, cuánto hay y una columna para anotar lo que se manda. Ordenada por sector para recorrer el depósito.
+function solHtmlImpresion(sols){
+  const col=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
+  const bloques=sols.map(sol=>{
+    const dep=sol.depProvee,secs=sectoresDB[dep]||{},sm=sectorMapDB[dep]||{};
+    const hayEnviado=sol.estado==='enviada'||sol.estado==='parcial';
+    const filas=(sol.items||[]).map(it=>{
+      const e=catalog[it.key]||{};const sid=sm[it.key];
+      return {it,sku:it.sku||e.sku||'',sector:sid&&secs[sid]?secs[sid].nombre:'',hay:(stockDB[dep]||{})[it.key]||0};
+    }).sort((a,b)=>col.compare(a.sector||'\uffff',b.sector||'\uffff')||col.compare(a.it.nombre||'',b.it.nombre||'')||col.compare(String(a.it.talle||''),String(b.it.talle||'')));
+    const est=SOL_ESTADOS[sol.estado]||{txt:sol.estado};
+    const fecha=sol.creadoEn?new Date(sol.creadoEn).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+    return `<section><h2>${_esc(sol.depPideNombre||solNombreDep(sol.depPide))} → ${_esc(sol.depProveeNombre||solNombreDep(dep))}</h2>
+      <div class="sub">${_esc(est.txt)} · ${_esc(fecha)} · pidió ${_esc(sol.creadoPor||'')}${sol.tomadoPor?' · prepara '+_esc(sol.tomadoPor):''} · ${solUnidades(sol.items,'pedido')} u. en ${(sol.items||[]).length} renglones</div>
+      ${sol.nota?`<div class="nota">📝 ${_esc(sol.nota)}</div>`:''}
+      <table><thead><tr><th class="c">✓</th><th>Sector</th><th>Producto</th><th>Talle</th><th>SKU</th><th class="n">Pidió</th><th class="n">Hay</th><th class="n">${hayEnviado?'Enviado':'Manda'}</th></tr></thead><tbody>
+      ${filas.map(f=>`<tr><td class="c">☐</td><td class="s">${_esc(f.sector||'—')}</td><td>${_esc(f.it.nombre||'')}</td><td class="t">${_esc(f.it.talle||'—')}</td><td class="m">${_esc(f.sku)}</td><td class="n">${f.it.pedido||0}</td><td class="n">${f.hay}</td><td class="n">${hayEnviado?(f.it.aprobado||0):''}</td></tr>`).join('')}
+      </tbody></table></section>`;
+  }).join('');
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Solicitudes — Todo Tenis & Running</title><style>
+    body{font-family:Arial,sans-serif;margin:18px;color:#111;}h1{font-size:18px;margin:0 0 2px;}h2{font-size:15px;margin:0 0 2px;}
+    .top{font-size:11px;color:#555;margin-bottom:12px;}.sub{font-size:11px;color:#555;margin-bottom:6px;}.nota{font-size:12px;margin-bottom:6px;}
+    section{margin-bottom:20px;page-break-inside:auto;}section+section{border-top:2px solid #111;padding-top:12px;}
+    table{border-collapse:collapse;width:100%;font-size:12px;}th,td{border:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top;}
+    th{background:#eee;font-size:11px;}td.c,th.c{text-align:center;width:22px;font-size:15px;}td.n,th.n{text-align:center;width:48px;}
+    td.s{font-weight:700;white-space:nowrap;}td.t{font-weight:700;white-space:nowrap;}td.m{font-family:monospace;font-size:11px;}
+    tr{page-break-inside:avoid;}@media print{body{margin:8mm;}}
+  </style></head><body><h1>📨 Solicitudes entre depósitos</h1>
+  <div class="top">Impreso el ${new Date().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})} por ${_esc(getDisplayName())}</div>${bloques}</body></html>`;
+}
+function solImprimir(sols){
+  if(!sols.length){showToast('No hay solicitudes para imprimir','err');return;}
+  const win=window.open('','_blank');
+  if(!win){showToast('El navegador bloqueó la ventana de impresión','err');return;}
+  win.document.write(solHtmlImpresion(sols));win.document.close();win.focus();setTimeout(()=>win.print(),500);
+}
+window.solImprimirUna=function(){const sol=solDB[solDetalleId];if(sol)solImprimir([sol]);};
+// Todas las que le piden a este depósito y están pendientes o en preparación (una debajo de la otra)
+window.solImprimirPendientes=function(){
+  solImprimir(Object.values(solDB).filter(x=>x.depProvee===depActivo&&solActivo(x)).sort((a,b)=>String(a.creadoEn).localeCompare(String(b.creadoEn))));
+};
 function solRenderDetalle(){
   const sol=solDB[solDetalleId],box=document.getElementById('solDetalleView');
   if(!sol){box.innerHTML='<div class="empty"><p>Esa solicitud ya no está disponible.</p></div><button class="btn btn-ghost btn-sm" onclick="solVolver()" style="justify-content:center;">← Volver</button>';return;}
@@ -7945,7 +7988,7 @@ function solRenderDetalle(){
     acciones='<button class="btn btn-danger btn-sm" onclick="solCancelar()" style="justify-content:center;">Cancelar mi pedido</button>';
   }
   if(isAdmin)acciones+='<button class="btn btn-ghost btn-sm" onclick="solEliminar()" style="justify-content:center;color:var(--danger);">🗑 Eliminar solicitud (solo admin)</button>';
-  box.innerHTML=`<button class="btn btn-ghost btn-sm" onclick="solVolver()" style="justify-content:center;">← Volver</button>
+  box.innerHTML=`<div style="display:flex;gap:8px;"><button class="btn btn-ghost btn-sm" onclick="solVolver()" style="flex:1;justify-content:center;">← Volver</button><button class="btn btn-ghost btn-sm" onclick="solImprimirUna()" style="flex:1;justify-content:center;">🖨️ Imprimir lista</button></div>
     <div class="card" style="padding:11px 13px;">
       <div style="font-weight:700;">${_esc(sol.depPideNombre||solNombreDep(sol.depPide))} → ${_esc(sol.depProveeNombre||solNombreDep(sol.depProvee))}</div>
       <div style="font-size:.8rem;margin-top:3px;font-weight:700;">${est.txt}</div>
