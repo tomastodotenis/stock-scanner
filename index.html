@@ -26,6 +26,7 @@
   <script src="menu.js?v=11" defer></script>
   <script src="mensajes.js?v=3" defer></script>
   <script src="publicaciones.js?v=4" defer></script>
+  <script src="ventas-pendientes.js?v=1" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=2"></script>
@@ -1655,7 +1656,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026122301';
+const APP_BUILD = '2026122302';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -2702,6 +2703,8 @@ async function processCode(rawCode,fromCam){
       </div>`;
     flashBorder(re,col);playBeep(true);vibrateDevice(true);flashScr(!esSalida);
     showToast(`${sig} → ${entry.name}${entry.talle?' ('+entry.talle+')':''}`,esSalida?'err':'ok');
+    // Entrada de algo que MeLi ya vendió y no se pudo descontar (se vendió antes de cargarlo): avisa para no cargar de más
+    if(!esSalida&&window.VentasPend)window.VentasPend.revisar(entry,key,depActivo,rb);
   }else if((await mostrarTallesDeBase(codeMay,re,rh,rb))){
     playBeep(true);vibrateDevice(true);
   }else{
@@ -5860,6 +5863,19 @@ window.adminExportarTodo = function(){
 // Override makeMov to use displayName
 const _origMakeMov = makeMov;
 // patch usuario in makeMov calls by redefining
+// Descuenta ventas de MeLi que no se habían podido descontar (las ofrece VentasPend al cargar stock)
+function descontarVentasPend(key,entry,depId,cant,lista){
+  const prev=depActivo;
+  try{
+    if(depId!==depActivo)depActivo=depId;
+    setStockVal(key,Math.max(0,getStockVal(key)-cant));
+    const ordenes=[...new Set(lista.map(v=>v.orden))].join(', ');
+    fbAddMov(makeMov(key,entry,'salida',cant,`Venta MeLi #${ordenes} (no se había descontado)`));
+  }finally{depActivo=prev;}
+  fbSaveStock(depId);updateHeader();
+  pushStockToMeli(key,entry,depId);
+  if(document.getElementById('page-stock')?.classList.contains('active'))renderStock();
+}
 function makeMov(key,entry,tipo,qty,motivo,extra){
   const now=new Date();
   const secId=getSectorForProduct(key);
@@ -8130,6 +8146,8 @@ function startMensajeria(){
   stopMensajeria();
   iniciarMensajes();
   if(window.Publicaciones)window.Publicaciones.iniciar({fb,nombreYo:getDisplayName,toast:(...a)=>showToast(...a),esc:escHtml,logError,isAdmin:()=>isAdmin});
+  if(window.VentasPend)window.VentasPend.iniciar({fb,nombreYo:getDisplayName,toast:(...a)=>showToast(...a),esc:escHtml,logError,catalog:()=>catalog,
+    beep:()=>{playBeep(false);vibrateDevice(false);},stockEn:(d,k)=>getStockInDep(d,k),descontar:descontarVentasPend});
   msgIniciarAvisos();
   iniciarPlanilla();
   iniciarDeposito();
@@ -8191,6 +8209,7 @@ function msgIniciarLlamadas(){
 }
 function stopMensajeria(){
   if(window.Mensajes)window.Mensajes.detener();
+  if(window.VentasPend)window.VentasPend.detener();
   if(window.Publicaciones)window.Publicaciones.detener();
   if(window.Ingresos)window.Ingresos.detener();
   if(window.Planilla&&window.Planilla.detenerEstacion)window.Planilla.detenerEstacion();
