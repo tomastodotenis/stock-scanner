@@ -35,3 +35,39 @@ test('Stock: se puede filtrar por depósito (Local / Soler)', async () => {
     assert.deepEqual(errores, []);
   } finally { await cerrar(); }
 });
+
+test('Stock: los productos que quedaron en 0 se ven marcados "Sin stock" (y se pueden filtrar)', async () => {
+  const { page, errores, cerrar } = await abrirApp({});
+  try {
+    const r = await page.evaluate(() => {
+      depositos = { dep_a: { id: 'dep_a', nombre: 'Soler' }, dep_b: { id: 'dep_b', nombre: 'Local' } };
+      catalog = {
+        Z1: { name: 'Zapatilla Uno', sku: 'Z1', canonical: 'Z1', talle: '40' },
+        Z2: { name: 'Zapatilla Dos', sku: 'Z2', canonical: 'Z2', talle: '41' },
+        Z3: { name: 'Zapatilla Tres', sku: 'Z3', canonical: 'Z3', talle: '42' },
+      };
+      // como llega de la base: la Tres se vendió toda en el Local (queda guardada con 0)
+      aplicarStockServidor('dep_a', { stock: { Z1: 3 } });
+      aplicarStockServidor('dep_b', { stock: { Z2: 2, Z3: 0 } });
+      sectorMapDB = { dep_a: {}, dep_b: {} }; sectoresDB = { dep_a: {}, dep_b: {} };
+      filterDep = ''; filterSec = ''; searchQuery = '';
+      const filas = () => [...document.querySelectorAll('#stockList .stbl-row')].map(f => f.querySelector('.rname').textContent + ':' + f.querySelector('.rqty').textContent + (f.classList.contains('stk-cero') ? ':cero' : '') + (/Sin stock/.test(f.textContent) ? ':marca' : ''));
+      const res = {};
+      renderStock(); res.todos = filas();
+      const cf = document.getElementById('ceroFilter');
+      cf.value = 'con'; cf.dispatchEvent(new Event('change')); res.con = filas();
+      cf.value = 'sin'; cf.dispatchEvent(new Event('change')); res.sin = filas();
+      cf.value = ''; cf.dispatchEvent(new Event('change'));
+      filterDep = 'dep_a'; renderStock(); res.soler = filas();
+      filterDep = 'dep_b'; renderStock(); res.local = filas();
+      filterDep = ''; renderStock();
+      return res;
+    });
+    assert.deepEqual(r.todos, ['Zapatilla Dos:2', 'Zapatilla Tres:0:cero:marca', 'Zapatilla Uno:3']);
+    assert.deepEqual(r.con, ['Zapatilla Dos:2', 'Zapatilla Uno:3']);
+    assert.deepEqual(r.sin, ['Zapatilla Tres:0:cero:marca']);
+    assert.deepEqual(r.soler, ['Zapatilla Uno:3'], 'en Soler la Tres nunca estuvo: no aparece en 0');
+    assert.deepEqual(r.local, ['Zapatilla Dos:2', 'Zapatilla Tres:0:cero:marca']);
+    assert.deepEqual(errores, []);
+  } finally { await cerrar(); }
+});

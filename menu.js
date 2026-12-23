@@ -8,10 +8,10 @@
     { id: 'deposito', nom: '📦 Depósito', tabs: ['scanner', 'stock', 'mapa', 'traslados', 'sectores', 'ingresos', 'deposito'] },
     { id: 'ventas', nom: '🛒 Ventas', tabs: ['ventas', 'planilla', 'stock'] }, // Stock también acá: los que venden lo consultan
     { id: 'comunicacion', nom: '💬 Comunicación', tabs: ['mensajes', 'solicitudes', 'publicaciones'] },
-    { id: 'analisis', nom: '📊 Análisis', tabs: ['ranking', 'promos', 'import'] },
-    { id: 'admin', nom: '⚙️ Administración', tabs: ['empleados', 'alertas', 'auditoria', 'meli'] },
+    { id: 'analisis', nom: '📊 Análisis', tabs: ['ranking', 'alertas', 'promos', 'import'] },
+    { id: 'admin', nom: '⚙️ Administración', tabs: ['empleados', 'auditoria', 'meli'] },
   ];
-  const SOLO_ADMIN = ['empleados', 'alertas', 'auditoria', 'meli', 'deposito'];
+  const SOLO_ADMIN = ['empleados', 'auditoria', 'meli', 'deposito']; // 'alertas' (Stock bajo y frenados) la ve cualquiera; su configuración sigue siendo solo admin
   const K = 'ss_menu_grupos'; // forma vieja (grupos enteros); se sigue leyendo para no perder lo configurado
   const KT = 'ss_menu_tabs';  // pestañas habilitadas en este aparato (sin la clave: todas)
   let H = null, bar = null, modal = null, actual = null;
