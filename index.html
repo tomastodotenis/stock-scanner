@@ -223,6 +223,7 @@
     .alert-badge{display:inline-flex;align-items:center;gap:3px;border-radius:5px;padding:1px 6px;font-size:.67rem;font-weight:700;margin-right:4px;}
     .alert-bajo{background:rgba(239,68,68,.15);color:var(--danger);border:1px solid rgba(239,68,68,.3);}
     .alert-cero{background:var(--danger);color:#fff;border:1px solid var(--danger);}
+    .alert-badge.alert-cero::before{content:none;}
     .stk-cero .rname,.stk-cero .rsku,.stk-cero .stk-prod img{opacity:.6;}
     .alert-frenado{background:rgba(245,158,11,.15);color:var(--amber-text);border:1px solid rgba(245,158,11,.3);}
     .rcode{color:var(--muted);font-family:monospace;font-size:.68rem;}
@@ -1656,7 +1657,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026122302';
+const APP_BUILD = '2026122303';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.
@@ -3165,6 +3166,8 @@ function renderStock(){
   }
   allCans.forEach(can=>{
     const entry=entryOrFallback(can);
+    // En 0 y fuera del catálogo: no se sabe qué es ni hay nada que contar → no se muestra
+    if(entry._fallback&&enCero.has(can)&&!(depToShow?getStockInDep(depToShow,can):getTotalStock(can)))return;
     if(entry._fallback){
       // Stock cuyo código no está en el catálogo guardado: se muestra igual y se intenta resolver en Odoo en segundo plano.
       if(!stockSinCatalogoTried.has(can)&&stockSinCatalogoTried.size<400){stockSinCatalogoTried.add(can);colaSinCatalogo.push(can);}

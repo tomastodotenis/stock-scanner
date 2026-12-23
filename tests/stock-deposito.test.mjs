@@ -48,7 +48,7 @@ test('Stock: los productos que quedaron en 0 se ven marcados "Sin stock" (y se p
       };
       // como llega de la base: la Tres se vendió toda en el Local (queda guardada con 0)
       aplicarStockServidor('dep_a', { stock: { Z1: 3 } });
-      aplicarStockServidor('dep_b', { stock: { Z2: 2, Z3: 0 } });
+      aplicarStockServidor('dep_b', { stock: { Z2: 2, Z3: 0, '195022096855': 0 } }); // el último no está en el catálogo: en 0 no se muestra
       sectorMapDB = { dep_a: {}, dep_b: {} }; sectoresDB = { dep_a: {}, dep_b: {} };
       filterDep = ''; filterSec = ''; searchQuery = '';
       const filas = () => [...document.querySelectorAll('#stockList .stbl-row')].map(f => f.querySelector('.rname').textContent + ':' + f.querySelector('.rqty').textContent + (f.classList.contains('stk-cero') ? ':cero' : '') + (/Sin stock/.test(f.textContent) ? ':marca' : ''));
