@@ -440,15 +440,48 @@
     a.download=`etiquetas-meli-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.zpl`;document.body.appendChild(a);a.click();
     setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
   }
-  async function traerZpl(ships){
-    let zpl='';const errores=[];
-    for(let i=0;i<ships.length;i+=50){
-      const t=ships.slice(i,i+50);
-      const r=await fetch(`${D.workerUrl}/etiquetas?ids=${t.join(',')}`);
-      if(r.ok)zpl+=await r.text()+'\n';
-      else{let d={};try{d=await r.json();}catch(e){}errores.push(d.error||('Error '+r.status));}
+  // Etiquetas de MeLi en tandas chicas. Si MeLi rechaza una tanda (alcanza con UN envío que no se pueda imprimir:
+  // cancelado, ya despachado, todavía sin etiqueta…) se piden de a una, así las demás salen igual y se sabe cuál falló.
+  const TANDA_ETIQ=10;
+  async function pedirEtiq(ids){
+    try{
+      const r=await fetch(`${D.workerUrl}/etiquetas?ids=${ids.join(',')}`);
+      if(r.ok){const t=await r.text();if(/\^XA/i.test(t))return {ok:true,zpl:t};return {ok:false,error:'MeLi no devolvió la etiqueta'};}
+      let d={};try{d=await r.json();}catch(e){}
+      return {ok:false,error:d.error||('Error '+r.status)};
+    }catch(e){return {ok:false,error:'Sin conexión'};}
+  }
+  // → { partes:[{ships,zpl}], fallidas:[{ship,error}] }
+  async function traerEtiquetas(ships){
+    const partes=[],fallidas=[];
+    for(let i=0;i<ships.length;i+=TANDA_ETIQ){
+      const t=ships.slice(i,i+TANDA_ETIQ);
+      const r=await pedirEtiq(t);
+      if(r.ok){partes.push({ships:t,zpl:r.zpl});continue;}
+      if(t.length===1){fallidas.push({ship:t[0],error:r.error});continue;}
+      const ok=[],zpls=[];
+      for(const sh of t){const u=await pedirEtiq([sh]);if(u.ok){ok.push(sh);zpls.push(u.zpl);}else fallidas.push({ship:sh,error:u.error});}
+      if(ok.length)partes.push({ships:ok,zpl:zpls.join('\n')});
     }
-    return {zpl,errores};
+    return {partes,fallidas};
+  }
+  // Manda las tandas a la Zebra de a una (un envío gigante a Browser Print puede cortarse a la mitad).
+  // Si una falla, para ahí: devuelve cuáles salieron, para marcar como impresas solo esas.
+  async function imprimirPartes(partes){
+    const impresas=[];let imp='',error=null;
+    for(let i=0;i<partes.length;i++){
+      if(i)await new Promise(r=>setTimeout(r,400)); // un respiro entre tanda y tanda
+      try{imp=await zebraImprimir(partes[i].zpl);impresas.push(...partes[i].ships);}
+      catch(e){error=e;break;}
+    }
+    return {impresas,imp,error};
+  }
+  const nombreErrorZebra=e=>e&&e.message==='sin-browser-print'?'Esta PC no encuentra Zebra Browser Print':e&&e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora':e&&e.message==='no-imprimio'?'La Zebra no tomó la impresión':(e&&e.message)||'error';
+  function textoFallidas(f){
+    if(!f.length)return '';
+    const filas=planillaData.concat(listasData);
+    const quien=sh=>{const r=filas.find(x=>String(x.shipmentId)===String(sh));return r?`venta ${r.ventaId||sh}`:`envío ${sh}`;};
+    return ` · ${f.length} no ${plural(f.length,'salió','salieron')} (${f.slice(0,3).map(x=>quien(x.ship)).join(', ')}${f.length>3?'…':''}): ${f[0].error}`;
   }
   const plural=(n,s1,s2)=>n===1?s1:s2;
   function refrescarEnUnRato(){setTimeout(()=>{try{API.actualizar&&API.actualizar({auto:true});}catch(e){}},4000);}
@@ -540,15 +573,17 @@
           const ref=doc(db,'impresiones',t.id);
           if(!(await tomarPedido(ref)))continue;
           try{
-            const {zpl,errores}=await traerZpl(t.ships||[]);
-            if(!zpl.trim())throw new Error('MeLi no dio las etiquetas: '+(errores[0]||'error'));
-            const imp=await zebraImprimir(zpl);
-            await setDoc(ref,{estado:'impresa',impresora:imp,impresaEn:serverTimestamp(),errores:errores.length?errores:null},{merge:true});
-            marcarEtiqImpresas(t.ships||[]);
-            const n=(t.ships||[]).length;
-            showToast(`🖨️ ${n} ${plural(n,'etiqueta','etiquetas')} de ${t.por||'otro aparato'} a la Zebra`,'ok');
+            const {partes,fallidas}=await traerEtiquetas(t.ships||[]);
+            if(!partes.length)throw new Error('MeLi no dio las etiquetas: '+((fallidas[0]||{}).error||'error'));
+            const {impresas,imp,error}=await imprimirPartes(partes);
+            if(impresas.length)marcarEtiqImpresas(impresas);
+            const noSalieron=fallidas.concat(error?(t.ships||[]).filter(sh=>!impresas.includes(sh)&&!fallidas.some(f=>f.ship===sh)).map(sh=>({ship:sh,error:nombreErrorZebra(error)})):[]);
+            if(!impresas.length)throw error||new Error('No se imprimió ninguna');
+            await setDoc(ref,{estado:'impresa',impresora:imp,impresaEn:serverTimestamp(),impresas,
+              errores:noSalieron.length?noSalieron.map(f=>`${f.ship}: ${f.error}`):null},{merge:true});
+            showToast(`🖨️ ${impresas.length} ${plural(impresas.length,'etiqueta','etiquetas')} de ${t.por||'otro aparato'} a la Zebra`+textoFallidas(noSalieron),noSalieron.length?'err':'ok');
           }catch(e){
-            const msg=e.message==='sin-browser-print'?'Esta PC no encuentra Zebra Browser Print':e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora':(e.message||'error');
+            const msg=nombreErrorZebra(e);
             await setDoc(ref,{estado:'error',error:msg},{merge:true});
             showToast('❌ No se pudo imprimir: '+msg,'err');
           }
@@ -594,7 +629,12 @@
     let fin=null;
     const off=onSnapshot(ref,s=>{
       const d=s.data()||{};
-      if(d.estado==='impresa'){showToast(`✅ Impresas en la Zebra (${d.n||ships.length})`,'ok');marcarEtiqImpresas(ships);refrescarEnUnRato();cerrar();}
+      if(d.estado==='impresa'){
+        // solo las que la PC de la Zebra confirmó (si alguna no salió, viene en d.errores)
+        const ok=Array.isArray(d.impresas)?d.impresas:ships, malas=Array.isArray(d.errores)?d.errores:[];
+        showToast(`✅ Impresas en la Zebra: ${ok.length}`+(malas.length?` · ${malas.length} no ${plural(malas.length,'salió','salieron')}: ${String(malas[0]).replace(/^\d+:\s*/,'')}`:''),malas.length?'err':'ok');
+        marcarEtiqImpresas(ok);refrescarEnUnRato();cerrar();
+      }
       else if(d.estado==='error'){showToast('❌ La Zebra no imprimió: '+(d.error||'error'),'err');cerrar();}
     });
     function cerrar(){try{off();}catch(e){}if(fin)clearTimeout(fin);}
@@ -613,15 +653,18 @@
       let aca=false;
       if(esEstacion()){try{await zebraImprimir(null,true);aca=true;}catch(e){}}
       if(!aca){await mandarAImprimir(ships);return true;}
-      const {zpl,errores}=await traerZpl(ships);
-      if(!zpl.trim()){showToast('MeLi no dio las etiquetas: '+(errores[0]||'error'),'err');return;}
-      try{
-        const imp=await zebraImprimir(zpl);
-        showToast(`🏷️ ${ships.length} ${plural(ships.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+(errores.length?` (algunas fallaron: ${errores[0]})`:''),errores.length?'err':'ok');
-        marcarEtiqImpresas(ships);
-      }catch(e){
-        descargarZpl(zpl);marcarEtiqImpresas(ships); // al descargarla MeLi también la da por impresa
-        showToast(e.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo de etiquetas':e.message==='no-imprimio'?'La Zebra no tomó la impresión: se descargó el archivo de etiquetas (.zpl)':'No está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)','err');
+      const {partes,fallidas}=await traerEtiquetas(ships);
+      if(!partes.length){showToast('MeLi no dio las etiquetas: '+((fallidas[0]||{}).error||'error')+textoFallidas(fallidas.slice(1)),'err');return;}
+      const {impresas,imp,error}=await imprimirPartes(partes);
+      if(impresas.length)marcarEtiqImpresas(impresas);
+      if(!error){
+        showToast(`🏷️ ${impresas.length} ${plural(impresas.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+textoFallidas(fallidas),fallidas.length?'err':'ok');
+      }else{
+        // lo que no llegó a la Zebra se descarga en un archivo, para no perderlo
+        const resto=partes.filter(p=>!p.ships.every(sh=>impresas.includes(sh)));
+        descargarZpl(resto.map(p=>p.zpl).join('\n'));marcarEtiqImpresas(resto.flatMap(p=>p.ships)); // al descargarla MeLi también la da por impresa
+        const pre=impresas.length?`Se imprimieron ${impresas.length}; `:'';
+        showToast(pre+(error.message==='sin-impresora'?'Zebra Browser Print no encuentra la impresora: se descargó el archivo con las demás etiquetas':error.message==='no-imprimio'?'la Zebra no tomó la impresión: se descargó el archivo con las demás etiquetas (.zpl)':'no está Zebra Browser Print en esta compu: se descargó el archivo de etiquetas (.zpl)')+textoFallidas(fallidas),'err');
       }
       refrescarEnUnRato(); // MeLi tarda unos segundos en pasarlas a "impresa"
       return true;
