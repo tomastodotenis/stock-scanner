@@ -174,7 +174,7 @@
       let conservadas=0;
       out.forEach(r=>{
         const prev=(previas[clavePl(r)]||[]).shift();
-        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.copiado)r.copiado=prev.copiado;if(prev.etiqImpresa)r.etiqImpresa=prev.etiqImpresa;if(prev.impPlanilla)r.impPlanilla=prev.impPlanilla;if(prev.itemId===r.itemId&&prev.variationId===r.variationId){if(prev.foto){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}else if(prev.fotoSin){r.foto='';r.fotoSin=true;}}r._conservada=true;idsUsados.add(r.id);conservadas++;}
+        if(prev){r.id=prev.id;r.checked=!!prev.checked;r.salidaHecha=!!prev.salidaHecha;if(prev.despacho)r.despacho=prev.despacho;if(prev.copiado)r.copiado=prev.copiado;if(prev.etiqImpresa)r.etiqImpresa=prev.etiqImpresa;if(prev.msgFlex)r.msgFlex=prev.msgFlex;if(prev.impPlanilla)r.impPlanilla=prev.impPlanilla;if(prev.itemId===r.itemId&&prev.variationId===r.variationId){if(prev.foto){r.foto=prev.foto;r.fotoGrande=prev.fotoGrande;}else if(prev.fotoSin){r.foto='';r.fotoSin=true;}}r._conservada=true;idsUsados.add(r.id);conservadas++;}
       });
       let nid=0;
       out.forEach(r=>{
@@ -619,6 +619,32 @@
     if(n){API.guardar();API.render();}
   }
   const etiqYaImpresa=r=>r.etiqueta==='impresa'||!!r.etiqImpresa;
+  // Flex: después de imprimir la etiqueta se le avisa al comprador que sale con el cadete (lo manda el Worker,
+  // una sola vez por venta aunque se reimprima). Nunca frena ni cambia la impresión, y no toca el stock.
+  let _plMsgFlexCola=Promise.resolve();
+  function mensajeFlex(ships){
+    const set=new Set((ships||[]).map(String));
+    const filas=planillaData.concat(listasData).filter(r=>r.shipmentId&&set.has(String(r.shipmentId))&&r.ventaId&&!r.msgFlex
+      &&(!r.despacho||r.despacho.logistic_type==='self_service'));
+    const porVenta=new Map();filas.forEach(r=>{if(!porVenta.has(r.ventaId))porVenta.set(r.ventaId,[]);porVenta.get(r.ventaId).push(r);});
+    if(!porVenta.size)return;
+    _plMsgFlexCola=_plMsgFlexCola.then(async()=>{
+      let ok=0,malas=[],cambio=false;
+      for(const [venta,rs] of porVenta){
+        let d=null;
+        try{const res=await fetch(D.workerUrl+'/flex/mensaje',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({venta})});d=await res.json();}
+        catch(e){malas.push('sin conexión');continue;}
+        if(!d||d.pausado||typeof d.ok!=='boolean')continue;
+        const estado=d.ok?'enviado':d.noCorresponde?'no':(d.ya||d.definitivo)?'rechazado':null; // null = error pasajero: se reintenta en la próxima impresión
+        if(estado){rs.forEach(r=>{r.msgFlex=estado;});cambio=true;}
+        if(d.ok&&!d.ya)ok++;
+        else if(!d.ok&&!d.noCorresponde&&!d.ya)malas.push(d.error||'error');
+      }
+      if(cambio)API.guardar();
+      if(ok)showToast(`💬 ${ok===1?'Se le avisó al comprador':'Se les avisó a '+ok+' compradores'} que sale con el cadete`,'ok');
+      if(malas.length)showToast(`⚠️ No se pudo mandar el mensaje Flex${malas.length>1?' ('+malas.length+')':''}: ${malas[0]}. Mandalo a mano desde MeLi.`,'err');
+    }).catch(e=>console.error('mensaje flex',e));
+  }
   async function mandarAImprimir(ships){
     const {db,doc,collection,setDoc,onSnapshot,serverTimestamp}=D.fb();const u=D.usuario();
     const ref=doc(collection(db,'impresiones'));
@@ -633,7 +659,7 @@
         // solo las que la PC de la Zebra confirmó (si alguna no salió, viene en d.errores)
         const ok=Array.isArray(d.impresas)?d.impresas:ships, malas=Array.isArray(d.errores)?d.errores:[];
         showToast(`✅ Impresas en la Zebra: ${ok.length}`+(malas.length?` · ${malas.length} no ${plural(malas.length,'salió','salieron')}: ${String(malas[0]).replace(/^\d+:\s*/,'')}`:''),malas.length?'err':'ok');
-        marcarEtiqImpresas(ok);refrescarEnUnRato();cerrar();
+        marcarEtiqImpresas(ok);mensajeFlex(ok);refrescarEnUnRato();cerrar();
       }
       else if(d.estado==='error'){showToast('❌ La Zebra no imprimió: '+(d.error||'error'),'err');cerrar();}
     });
@@ -656,7 +682,7 @@
       const {partes,fallidas}=await traerEtiquetas(ships);
       if(!partes.length){showToast('MeLi no dio las etiquetas: '+((fallidas[0]||{}).error||'error')+textoFallidas(fallidas.slice(1)),'err');return;}
       const {impresas,imp,error}=await imprimirPartes(partes);
-      if(impresas.length)marcarEtiqImpresas(impresas);
+      if(impresas.length){marcarEtiqImpresas(impresas);mensajeFlex(impresas);}
       if(!error){
         showToast(`🏷️ ${impresas.length} ${plural(impresas.length,'etiqueta enviada','etiquetas enviadas')} a ${imp}`+textoFallidas(fallidas),fallidas.length?'err':'ok');
       }else{
