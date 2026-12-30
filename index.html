@@ -26,7 +26,7 @@
   <script src="menu.js?v=11" defer></script>
   <script src="mensajes.js?v=3" defer></script>
   <script src="publicaciones.js?v=4" defer></script>
-  <script src="ventas-pendientes.js?v=1" defer></script>
+  <script src="ventas-pendientes.js?v=2" defer></script>
   <script src="llamadas.js?v=6" defer></script>
   <script src="salud.js?v=1" defer></script>
   <script src="entorno.js?v=2"></script>
@@ -600,6 +600,12 @@
       <div class="scan-result" id="scanResult">
         <div class="srh" id="srh"></div>
         <div class="srb" id="srb"></div>
+      </div>
+      <!-- Ventas de MeLi sin descontar que aparecieron al cargar stock (quedan para revisar después) -->
+      <div class="card" id="vpNotasCard" style="display:none;border:1px solid rgba(239,68,68,.45);">
+        <div class="slabel" id="vpNotasTit" style="margin-bottom:2px;color:var(--danger);">📝 Ventas de MeLi sin descontar para revisar</div>
+        <div style="font-size:.7rem;color:var(--muted);">Quedan acá hasta que elijas qué hacer con cada una (solo en este aparato).</div>
+        <div id="vpNotas"></div>
       </div>
       <!-- Últimos movimientos -->
       <div class="card" id="ultMovsCard">
@@ -1657,7 +1663,7 @@ window.toggleTema=function(){
   aplicarTema(t);
 };
 aplicarTema(document.documentElement.getAttribute('data-theme')||'oscuro');
-const APP_BUILD = '2026122801';
+const APP_BUILD = '2026123001';
 // Actualización automática, sin carteles: si hay una versión nueva publicada, la app se recarga sola
 //  · al abrirse o recargarse (antes de que se empiece a usar), y
 //  · al volver a la app después de un rato sin usarla (2 min o más), si no hay nada a medio cargar en una ventana abierta.

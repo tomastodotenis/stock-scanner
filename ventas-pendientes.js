@@ -48,7 +48,7 @@
     unsub = onSnapshot(query(collection(db, 'ventasMeli'), where('fecha', '>=', new Date().toISOString())), sn => aplicar(sn.docs), () => { });
   }
   function iniciar(deps) {
-    H = deps; leerCache();
+    H = deps; leerCache(); renderNotas();
     cargando = cargar().catch(e => { console.error('ventas pendientes', e); if (H.logError) H.logError('ventas-pendientes', e && e.message); });
   }
   function detener() { if (unsub) try { unsub(); } catch (e) { } unsub = null; }
@@ -67,6 +67,90 @@
     });
     return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
+  // ── Notas: los avisos que aparecieron al escanear y todavía no se resolvieron (quedan guardados en este aparato
+  // hasta que alguien elija "Descontar" o "Ya lo tuve en cuenta"; así se puede seguir cargando y revisar después) ──
+  const LS_NOTAS = 'ss_vpend_notas1';
+  let notas = [];
+  try { notas = JSON.parse(localStorage.getItem(LS_NOTAS) || '[]') || []; } catch (e) { notas = []; }
+  const guardarNotas = () => { try { localStorage.setItem(LS_NOTAS, JSON.stringify(notas)); } catch (e) { } };
+  const idVenta = v => v.orden + '|' + v.sku;
+  function anotar(entry, key, depId, lista) {
+    let n = notas.find(x => x.key === key && x.depId === depId);
+    if (!n) { n = { key, depId, entry: { name: entry.name || '', talle: entry.talle || '', sku: entry.sku || '', canonical: entry.canonical || key }, lista: [], cuando: new Date().toISOString() }; notas.push(n); }
+    const ya = new Set(n.lista.map(idVenta));
+    lista.forEach(v => { if (!ya.has(idVenta(v))) n.lista.push({ orden: v.orden, fecha: v.fecha, qty: v.qty, sku: v.sku }); });
+    guardarNotas(); renderNotas();
+  }
+  function sacarDeNotas(lista) {
+    const fuera = new Set(lista.map(idVenta));
+    notas.forEach(n => { n.lista = n.lista.filter(v => !fuera.has(idVenta(v))); });
+    notas = notas.filter(n => n.lista.length);
+    guardarNotas(); renderNotas();
+  }
+  // Se vuelve a mirar en la base, justo antes de tocar el stock, cuáles siguen sin resolver (otro aparato pudo hacerlo)
+  async function siguePendiente(lista) {
+    const { db, doc, getDoc } = H.fb();
+    const ok = await Promise.all(lista.map(v => getDoc(doc(db, 'ventasMeli', v.orden)).then(s => {
+      const d = s.exists() ? deDoc(s.id, s.data()) : null;
+      if (d) pend[v.orden] = d; else delete pend[v.orden];
+      return !!(d && d.items.some(i => i.sku === v.sku));
+    })));
+    guardarCache();
+    return lista.filter((v, i) => ok[i]);
+  }
+  // Lo que hacen los dos botones (en el aviso del escaneo y en las notas): un solo camino, sin descontar dos veces
+  const enCurso = new Set();
+  async function resolver(key, entry, depId, lista, accion) {
+    const ids = lista.map(idVenta);
+    if (ids.some(i => enCurso.has(i))) return 'ocupado';
+    ids.forEach(i => enCurso.add(i));
+    try {
+      const vigentes = await siguePendiente(lista);
+      const resueltasAntes = lista.filter(v => !vigentes.includes(v));
+      if (resueltasAntes.length) sacarDeNotas(resueltasAntes);
+      if (!vigentes.length) { H.toast('Ya estaba resuelta (desde otro aparato): no se tocó el stock', 'ok'); return 'ya'; }
+      const n = vigentes.reduce((a, v) => a + v.qty, 0);
+      if (accion === 'descontar') {
+        const hay = H.stockEn(depId, key), saca = Math.min(hay, n);
+        if (saca > 0) H.descontar(key, entry, depId, saca, vigentes);
+        if (saca < n) H.toast(`Se descontaron ${saca} (no había más cargado)`, 'err'); else H.toast(`➖ Descontadas ${saca} ventas de MeLi`, 'ok');
+      } else H.toast('Listo, no te lo vuelvo a avisar', 'ok');
+      await marcar(vigentes, accion === 'descontar' ? 'descontada' : 'ignorada', key);
+      sacarDeNotas(vigentes);
+      return 'ok';
+    } finally { ids.forEach(i => enCurso.delete(i)); }
+  }
+  function renderNotas() {
+    const card = document.getElementById('vpNotasCard'), box = document.getElementById('vpNotas');
+    if (!card || !box || !H) return;
+    const total = notas.reduce((a, n) => a + n.lista.reduce((b, v) => b + v.qty, 0), 0);
+    card.style.display = notas.length ? '' : 'none';
+    const tit = document.getElementById('vpNotasTit');
+    if (tit) tit.textContent = `📝 Ventas de MeLi sin descontar para revisar (${total})`;
+    box.innerHTML = notas.map((n, i) => {
+      const u = n.lista.reduce((a, v) => a + v.qty, 0), hay = H.stockEn(n.depId, n.key);
+      return `<div class="vpn-fila" data-i="${i}" style="padding:9px 0;border-top:1px solid var(--border);font-size:.8rem;">
+        <div style="font-weight:700;">${H.esc(n.entry.name || n.key)}${n.entry.talle ? ' · T' + H.esc(n.entry.talle) : ''}</div>
+        <div style="color:var(--muted);font-size:.72rem;">${H.esc(n.entry.sku || '')} · hoy en la app: ${hay} · ${u === 1 ? '1 venta' : u + ' unidades vendidas'} sin descontar</div>
+        <div style="margin-top:3px;">${n.lista.map(v => `• ${H.esc(fechaTxt(v.fecha))} · orden ${H.esc(v.orden)}${v.qty > 1 ? ' · ' + v.qty + ' u.' : ''}`).join('<br>')}</div>
+        <div style="display:flex;gap:8px;margin-top:7px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-danger btn-sm" data-vpn="descontar">➖ Descontar ${u}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-vpn="ignorar">Ya lo tuve en cuenta</button>
+        </div></div>`;
+    }).join('');
+    if (!box._vpn) {
+      box._vpn = true;
+      box.addEventListener('click', async e => {
+        const b = e.target.closest('[data-vpn]'); if (!b) return;
+        const fila = b.closest('.vpn-fila'), n = notas[+fila.dataset.i]; if (!n) return;
+        fila.querySelectorAll('button').forEach(x => { x.disabled = true; });
+        try { await resolver(n.key, n.entry, n.depId, n.lista.slice(), b.dataset.vpn); }
+        catch (err) { H.toast('No se pudo: ' + (err.message || err), 'err'); }
+        renderNotas();
+      });
+    }
+  }
+
   const fechaTxt = iso => { try { return new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; } };
 
   // Después de escanear una ENTRADA: si el producto tiene ventas sin descontar, avisa en el recuadro del escaneo
@@ -100,18 +184,15 @@
       </div>`;
     caja.appendChild(div);
     if (H.beep) H.beep();
+    anotar(entry, key, depId, lista); // queda como nota aunque se siga escaneando
     div.addEventListener('click', async e => {
       const b = e.target.closest('[data-vp]'); if (!b) return;
       div.querySelectorAll('button').forEach(x => { x.disabled = true; });
       const accion = b.dataset.vp;
       try {
-        if (accion === 'descontar') {
-          const hay = H.stockEn(depId, key), saca = Math.min(hay, n);
-          if (saca > 0) H.descontar(key, entry, depId, saca, lista);
-          if (saca < n) H.toast(`Se descontaron ${saca} (no había más cargado)`, 'err'); else H.toast(`➖ Descontadas ${saca} ventas de MeLi`, 'ok');
-        } else H.toast('Listo, no te lo vuelvo a avisar', 'ok');
-        await marcar(lista, accion === 'descontar' ? 'descontada' : 'ignorada', key);
-        div.innerHTML = `<div style="color:var(--muted);">${accion === 'descontar' ? '✅ Ventas descontadas del stock.' : '✅ Marcadas como tenidas en cuenta.'}</div>`;
+        const r = await resolver(key, entry, depId, lista, accion);
+        if (r === 'ocupado') { div.querySelectorAll('button').forEach(x => { x.disabled = false; }); return; }
+        div.innerHTML = `<div style="color:var(--muted);">${r === 'ya' ? '✅ Ya estaba resuelta desde otro aparato.' : accion === 'descontar' ? '✅ Ventas descontadas del stock.' : '✅ Marcadas como tenidas en cuenta.'}</div>`;
       } catch (err) {
         H.toast('No se pudo: ' + (err.message || err), 'err');
         div.querySelectorAll('button').forEach(x => { x.disabled = false; });
@@ -130,5 +211,5 @@
     guardarCache();
   }
 
-  window.VentasPend = { iniciar, detener, revisar, _test: { de, aplicar, deDoc, get pend() { return pend; }, set pend(v) { pend = v; }, cargando: () => cargando } };
+  window.VentasPend = { iniciar, detener, revisar, renderNotas, _test: { get notas() { return notas; }, de, aplicar, deDoc, get pend() { return pend; }, set pend(v) { pend = v; }, cargando: () => cargando } };
 })();
